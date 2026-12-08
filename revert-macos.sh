@@ -19,6 +19,7 @@ if [ -f "$BK/desktop-overrides.txt" ]; then
 fi
 rm -f "$HOME/.local/share/applications/io.github.ubuntu_macos_setup.LiquidGlass.desktop"
 rm -rf "$HOME/.local/share/liquid-glass"
+rm -f "$HOME/.local/share/gnome-background-properties/macos-wallpapers.xml"
 
 # Reset everything the scripts changed to defaults, then re-apply the saved originals on top
 for k in gtk-theme icon-theme cursor-theme font-name document-font-name monospace-font-name color-scheme; do
