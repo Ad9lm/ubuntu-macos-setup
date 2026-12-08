@@ -1,0 +1,50 @@
+.di-island {
+  background-color: #000000;
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.di-content { padding: 0 12px; }
+.di-content-expanded { padding: 14px 16px; spacing: 10px; }
+
+.di-title { font-weight: 700; font-size: 10.5pt; color: #ffffff; }
+.di-sub { font-size: 9pt; color: rgba(255, 255, 255, 0.62); }
+.di-label { font-size: 9.5pt; font-weight: 600; color: #ffffff; }
+.di-big { font-size: 21pt; font-weight: 700; color: #ffffff; }
+.di-clock { font-size: 24pt; font-weight: 700; color: #ffffff; }
+
+.di-chip {
+  background-color: rgba(255, 255, 255, 0.13);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 9.5pt;
+  font-weight: 600;
+  color: #ffffff;
+}
+.di-chip:hover { background-color: rgba(255, 255, 255, 0.24); }
+.di-chip-on { background-color: #5e5ce6; }
+.di-chip-on:hover { background-color: #7472ff; }
+
+.di-round {
+  background-color: rgba(255, 255, 255, 0.13);
+  border-radius: 999px;
+  padding: 8px;
+  color: #ffffff;
+}
+.di-round:hover { background-color: rgba(255, 255, 255, 0.26); }
+.di-round-big { padding: 10px; }
+
+.di-art { border-radius: 10px; background-color: rgba(255, 255, 255, 0.08); }
+.di-art-small { border-radius: 6px; background-color: rgba(255, 255, 255, 0.08); }
+
+.di-bar { background-color: #ffffff; border-radius: 2px; }
+.di-bars { spacing: 2px; }
+
+.di-level { background-color: rgba(255, 255, 255, 0.22); border-radius: 3px; }
+.di-level-fill { background-color: #ffffff; border-radius: 3px; }
+
+.di-green { color: #34c759; }
+.di-red { color: #ff453a; }
+.di-orange { color: #ff9f0a; }
+.di-purple { color: #bf5af2; }
+.di-blue { color: #0a84ff; }

@@ -1,0 +1,8 @@
+{
+  "uuid": "dynamic-island@ubuntu-macos-setup",
+  "name": "Dynamic Island",
+  "description": "An iPhone-style Dynamic Island at the top of the screen. It shows now playing media with controls, volume and brightness changes, charging and low battery, Bluetooth devices, Do Not Disturb, notifications and a built-in timer. Hover or click it to expand.",
+  "shell-version": ["50"],
+  "url": "https://github.com/Ad9lm/ubuntu-macos-setup",
+  "version": 1
+}
