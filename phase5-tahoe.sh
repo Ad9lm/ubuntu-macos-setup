@@ -46,6 +46,19 @@ gext -F enable dynamic-music-pill@andbal >/dev/null 2>&1
 gext -F disable dash2dock-lite@icedman.github.com >/dev/null 2>&1   # off by default; it replaces Dash to Dock
 for d in "$HOME"/.local/share/gnome-shell/extensions/*/schemas; do [ -d "$d" ] && glib-compile-schemas "$d" 2>/dev/null; done
 
+echo "== Dynamic Island style (black pill, top center, always shown; clock moves right like macOS) =="
+EXT="$HOME/.local/share/gnome-shell/extensions"
+pill() { GSETTINGS_SCHEMA_DIR="$EXT/dynamic-music-pill@andbal/schemas" gsettings set org.gnome.shell.extensions.dynamic-music-pill "$@"; }
+if [ -d "$EXT/dynamic-music-pill@andbal" ]; then
+  pill target-container 2; pill position-mode 2; pill always-show-pill true
+  pill use-custom-colors true; pill custom-bg-color '0,0,0'; pill custom-text-color '255,255,255'
+  pill show-pill-border false; pill enable-blur-pill false
+  pill panel-pill-height 30; pill panel-pill-width 260; pill border-radius 16; pill enable-shadow true
+  GSETTINGS_SCHEMA_DIR="$EXT/just-perfection-desktop@just-perfection/schemas" \
+    gsettings set org.gnome.shell.extensions.just-perfection clock-menu-position 1
+  ok "Dynamic Island configured"
+fi
+
 echo "== Liquid Glass control app =="
 mkdir -p "$HOME/.local/share/liquid-glass"
 cp "$D/liquid-glass/liquid-glass.py" "$HOME/.local/share/liquid-glass/liquid-glass.py"
