@@ -3,7 +3,8 @@
 # Run with: bash revert-macos.sh   (only the login-screen part asks for sudo). Log out and back in afterwards.
 for e in dash-to-dock@micxgx.gmail.com blur-my-shell@aunetx user-theme@gnome-shell-extensions.gcampax.github.com \
          logomenu@aryan_k compiz-alike-magic-lamp-effect@hermes83.github.com just-perfection-desktop@just-perfection \
-         rounded-window-corners@fxgn dynamic-music-pill@andbal dash2dock-lite@icedman.github.com; do
+         rounded-window-corners@fxgn dynamic-music-pill@andbal dash2dock-lite@icedman.github.com \
+         dynamic-island@ubuntu-macos-setup; do
   gnome-extensions disable "$e" 2>/dev/null
 done
 gnome-extensions enable ubuntu-dock@ubuntu.com 2>/dev/null

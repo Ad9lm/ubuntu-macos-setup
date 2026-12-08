@@ -3,7 +3,7 @@
 #   bash phase5-tahoe.sh
 # - MacTahoe GTK/libadwaita theme, shell theme, icons, cursors and wallpaper
 # - "Liquid Glass" control app (presets: Normal / Frosted / Liquid Glass / Maximum)
-# - Extensions: Rounded Window Corners Reborn, Dynamic Music Pill (Dynamic Island style),
+# - Extensions: Rounded Window Corners Reborn, our own Dynamic Island (extensions/ folder),
 #   Dash2Dock Animated (installed but OFF; switch it on from the Liquid Glass app)
 # - Video player (GNOME Showtime from Flathub, user install) and default apps for photos/videos
 # - Apple-style names and icons for App Center (App Store) and Firefox (Safari)
@@ -38,26 +38,22 @@ cp MacTahoe-gtk-theme/wallpaper/MacTahoe-*.jpeg "$WP/" 2>/dev/null && ok "wallpa
 
 echo "== Extensions =="
 command -v gext >/dev/null || pipx install gnome-extensions-cli --system-site-packages
-for e in rounded-window-corners@fxgn dynamic-music-pill@andbal dash2dock-lite@icedman.github.com; do
+for e in rounded-window-corners@fxgn dash2dock-lite@icedman.github.com; do
   gext -F install "$e" >/dev/null 2>&1 && ok "$e" || warn "$e: no build for this GNOME version"
 done
 gext -F enable rounded-window-corners@fxgn >/dev/null 2>&1
-gext -F enable dynamic-music-pill@andbal >/dev/null 2>&1
 gext -F disable dash2dock-lite@icedman.github.com >/dev/null 2>&1   # off by default; it replaces Dash to Dock
 for d in "$HOME"/.local/share/gnome-shell/extensions/*/schemas; do [ -d "$d" ] && glib-compile-schemas "$d" 2>/dev/null; done
 
-echo "== Dynamic Island style (black pill, top center, always shown; clock moves right like macOS) =="
+echo "== Dynamic Island (media, volume/brightness, charging, Bluetooth, notifications, timer) =="
 EXT="$HOME/.local/share/gnome-shell/extensions"
-pill() { GSETTINGS_SCHEMA_DIR="$EXT/dynamic-music-pill@andbal/schemas" gsettings set org.gnome.shell.extensions.dynamic-music-pill "$@"; }
-if [ -d "$EXT/dynamic-music-pill@andbal" ]; then
-  pill target-container 2; pill position-mode 2; pill always-show-pill true
-  pill use-custom-colors true; pill custom-bg-color '0,0,0'; pill custom-text-color '255,255,255'
-  pill show-pill-border false; pill enable-blur-pill false
-  pill panel-pill-height 30; pill panel-pill-width 260; pill border-radius 16; pill enable-shadow true
-  GSETTINGS_SCHEMA_DIR="$EXT/just-perfection-desktop@just-perfection/schemas" \
-    gsettings set org.gnome.shell.extensions.just-perfection clock-menu-position 1
-  ok "Dynamic Island configured"
-fi
+DI=dynamic-island@ubuntu-macos-setup
+rm -rf "$EXT/$DI" && mkdir -p "$EXT/$DI" && cp "$D/extensions/$DI/"{extension.js,metadata.json,stylesheet.css} "$EXT/$DI/"
+gnome-extensions disable dynamic-music-pill@andbal 2>/dev/null   # older versions of this script used it
+gext -F enable "$DI" >/dev/null 2>&1 && ok "Dynamic Island installed" || warn "Dynamic Island: enable it after logging in"
+# Free the middle of the top bar for the island: the clock moves right, like macOS
+GSETTINGS_SCHEMA_DIR="$EXT/just-perfection-desktop@just-perfection/schemas" \
+  gsettings set org.gnome.shell.extensions.just-perfection clock-menu-position 1 2>/dev/null
 
 echo "== Liquid Glass control app =="
 mkdir -p "$HOME/.local/share/liquid-glass"

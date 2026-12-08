@@ -11,9 +11,10 @@ Scripts that update Ubuntu 26.04, install drivers and tools, then give GNOME a m
 | `phase2-system.sh` | yes | Enables os-prober and a visible 5 s GRUB menu (backs up `/etc/default/grub` to `grub.bak`), runs `apt full-upgrade` + `autoremove`, installs the recommended NVIDIA driver only if `nvidia-smi` fails, installs `ubuntu-restricted-extras` and the tools below, refreshes snaps, runs `update-grub` and reports whether Windows Boot Manager was detected. |
 | `phase3-macos.sh` | no | Backs up current GNOME settings, installs WhiteSur GTK (with libadwaita `-l`), icons, cursors, wallpaper, Inter + JetBrains Mono fonts, user-level Flatpak overrides, and the GNOME extensions below via `gext`, then applies the settings. |
 | `phase4-extras.sh` | yes | Optional extras: switches a country apt mirror to archive.ubuntu.com (original backed up to `/etc/apt/ubuntu.sources.bak`), adds the Flathub remote, installs the GitHub CLI, installs the WhiteSur Firefox theme (skipped while Firefox is open) and the WhiteSur GDM login-screen theme (WhiteSur keeps a backup of the original). |
-| `phase5-tahoe.sh` | no | Switches to the macOS Tahoe look (MacTahoe GTK/libadwaita/shell theme, icons, cursors, wallpaper), installs the **Liquid Glass** control app, adds Rounded Window Corners Reborn and Dynamic Music Pill set up as a Dynamic Island (black pill at the top center, always shown, clock moved to the right), installs Dash2Dock Animated switched off, installs the GNOME Showtime video player from Flathub (user install), makes Image Viewer and Showtime the defaults for photos and videos, renames App Center to App Store and Firefox to Safari with Apple-style icons, and installs the MacTahoe Firefox theme when Firefox is closed. |
+| `phase5-tahoe.sh` | no | Switches to the macOS Tahoe look (MacTahoe GTK/libadwaita/shell theme, icons, cursors, wallpaper), installs the **Liquid Glass** control app, adds Rounded Window Corners Reborn and this project's own **Dynamic Island** extension (clock moved to the right), installs Dash2Dock Animated switched off, installs the GNOME Showtime video player from Flathub (user install), makes Image Viewer and Showtime the defaults for photos and videos, renames App Center to App Store and Firefox to Safari with Apple-style icons, and installs the MacTahoe Firefox theme when Firefox is closed. |
 | `liquid-glass/liquid-glass.py` | no | A small GTK4/libadwaita app with presets (Normal, Frosted, Liquid Glass, Maximum) and sliders for the top bar, dock, menus and app windows. It only changes Blur my Shell and Dash to Dock settings, live. |
-| `wallpapers.sh` | no | Adds the WhiteSur and MacTahoe wallpapers (Tahoe, Sonoma, Ventura, Monterey, Big Sur style and Nord versions) to Settings > Appearance, with light/dark pairs that follow dark mode. |
+| `extensions/dynamic-island@ubuntu-macos-setup` | no | Our own GNOME Shell 50 extension: a black island at the top center that changes with what is happening. It shows the playing song with album art and moving bars, replaces the volume/brightness pop-up with a level bar, and flashes charging, fully charged, low battery, Bluetooth connect/disconnect, Do Not Disturb and new notifications (notification banners move to the top right, like macOS). Hover or click it to open controls: play/pause/next, clock, battery, a timer (1/5/10/25 min, with sound when done), Do Not Disturb and screenshot. Installed by `phase5-tahoe.sh`. |
+| `wallpapers.sh` | no | Adds 19 macOS-style wallpapers to Settings > Appearance, newest first: Tahoe, Sequoia, Sonoma, Ventura, Monterey, Big Sur (plus color, morning and Nord versions). Light/dark pairs follow dark mode, and six **Dynamic** versions change through the day like macOS. Any picture you put in `~/Pictures/Wallpapers/macOS` is added too (name a pair `name-light.jpg` + `name-dark.jpg`); run the script again after adding pictures. |
 | `run-all.sh` | asks once | Asks for the sudo password once, keeps sudo alive, waits for a running phase 2 to finish, then runs phase 3 and phase 4 unattended. |
 | `revert-macos.sh` | no (GDM part asks for sudo) | Disables the macOS extensions, re-enables Ubuntu Dock, removes the libadwaita override, resets Flatpak overrides, removes the Liquid Glass app, the wallpaper list and the App Store/Safari renames, restores the GNOME settings saved by phase 3, and removes the Firefox and login-screen themes. |
 
@@ -61,6 +62,7 @@ This repository only holds install scripts and its own apps; it does not copy an
 - [WhiteSur-wallpapers](https://github.com/vinceliuice/WhiteSur-wallpapers)
 - [MacTahoe-gtk-theme](https://github.com/vinceliuice/MacTahoe-gtk-theme)
 - [MacTahoe-icon-theme](https://github.com/vinceliuice/MacTahoe-icon-theme) (icons and cursors)
+- [MacSequoia-kde](https://github.com/vinceliuice/MacSequoia-kde) (only its Sequoia wallpaper)
 
 **GNOME extensions:**
 - [Dash to Dock](https://github.com/micheleg/dash-to-dock) by micheleg and contributors
@@ -70,7 +72,6 @@ This repository only holds install scripts and its own apps; it does not copy an
 - [Compiz alike magic lamp effect](https://github.com/hermes83/compiz-alike-magic-lamp-effect) by hermes83
 - [Just Perfection](https://gitlab.gnome.org/jrahmatzadeh/just-perfection) by Javad Rahmatzadeh
 - [Rounded Window Corners Reborn](https://github.com/flexagoon/rounded-window-corners) by flexagoon
-- [Dynamic Music Pill](https://github.com/Andbal23/dynamic-music-pill) by andbal
 - [Dash2Dock Animated](https://github.com/icedman/dash2dock-lite) by icedman
 
 The Liquid Glass presets use the Liquid Glass, Vapor Glass and frosted effects built into Blur my Shell.
