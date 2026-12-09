@@ -35,7 +35,9 @@ except ImportError:
     PILImage = None
 
 DATA = os.path.join(GLib.get_user_data_dir(), "macos-photos")
-CACHE = os.path.join(GLib.get_user_cache_dir(), "macos-photos", "thumbs")
+CACHE = os.path.join(GLib.get_user_cache_dir(), "macos-photos", "thumbs-v2")
+OLD_CACHE = os.path.join(GLib.get_user_cache_dir(), "macos-photos", "thumbs")
+CACHE_LIMIT = 800 * 1024 * 1024
 CONFIG = os.path.join(GLib.get_user_config_dir(), "macos-photos", "config.json")
 DB_PATH = os.path.join(DATA, "library.db")
 
@@ -60,6 +62,7 @@ MEDIA_WORDS = ("dcim", "camera", "photo", "picture", "image", "video", "movie", 
 META_LEVEL = 2 if GExiv2 is not None else 1
 MIN_SIZE = 8 * 1024          # skip icons and tiny web images
 THUMB = 360
+THUMB_FILE = 480             # longest side of a thumbnail file
 TRASH_DAYS = 30
 
 FFMPEG = GLib.find_program_in_path("ffmpeg")
@@ -354,10 +357,48 @@ def _pil_resize(src, out, size, orient=None):
         return False
 
 
+def _glycin_jpeg(path, out, size):
+    """glycin writes PNG (big); turn it into a small JPEG."""
+    png = out + ".png"
+    try:
+        return _glycin_thumb(path, png, size) and _pil_resize(png, out, size)
+    finally:
+        try:
+            os.remove(png)
+        except OSError:
+            pass
+
+
 def _photo_image(path, ext, out, size):
     if ext in RAW_EXT:
-        return _raw_preview(path, out, size) or _glycin_thumb(path, out, size)
-    return _glycin_thumb(path, out, size) or _pil_resize(path, out, size)
+        return _raw_preview(path, out, size) or _glycin_jpeg(path, out, size)
+    return _glycin_jpeg(path, out, size) or _pil_resize(path, out, size)
+
+
+def tidy_cache():
+    """Remove the old thumbnail folder and keep the new one under CACHE_LIMIT."""
+    import shutil
+    shutil.rmtree(OLD_CACHE, ignore_errors=True)
+    files = []
+    for d, _dirs, names in os.walk(CACHE):
+        for n in names:
+            f = os.path.join(d, n)
+            try:
+                st = os.stat(f)
+            except OSError:
+                continue
+            files.append((max(st.st_atime, st.st_mtime), st.st_size, f))
+    total = sum(f[1] for f in files)
+    if total <= CACHE_LIMIT:
+        return
+    for _t, size, f in sorted(files):          # least recently used first
+        if total <= CACHE_LIMIT * 0.8:
+            break
+        try:
+            os.remove(f)
+            total -= size
+        except OSError:
+            pass
 
 
 def view_image(path, ext, mtime):
@@ -401,7 +442,7 @@ def make_thumb(path, kind, mtime):
                 if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                     break
         else:
-            _photo_image(path, ext, tmp, THUMB * 2)
+            _photo_image(path, ext, tmp, THUMB_FILE)
         if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
             os.replace(tmp, out)
             return out
@@ -414,13 +455,16 @@ def make_thumb(path, kind, mtime):
     return None
 
 
-def decode(path):
+def decode(path, max_size=None):
     """Decode an image file to raw pixels with Pillow (never glycin: see above).
     Returns (width, height, stride, bytes, has_alpha) or None."""
     if PILImage is None or not path:
         return None
     try:
         with PILImage.open(path) as im:
+            if max_size:
+                im.draft("RGB", (max_size, max_size))   # fast JPEG downscale while decoding
+                im.thumbnail((max_size, max_size))
             im.load()
             alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
             im = im.convert("RGBA" if alpha else "RGB")
@@ -466,7 +510,7 @@ class Thumbnailer:
                 item_id, path, kind, mtime, callback, wanted = self.queue.pop()
             try:
                 skip = wanted is not None and not wanted(item_id)
-                result = None if skip else decode(make_thumb(path, kind, mtime))
+                result = None if skip else decode(make_thumb(path, kind, mtime), THUMB_FILE)
             finally:
                 with self.cond:
                     self.pending.discard(item_id)
@@ -488,7 +532,7 @@ class Scanner:
         self.running = True
         threading.Thread(target=self._run, daemon=True).start()
 
-    def _walk(self, root, excluded, media_only=False):
+    def _walk(self, root, excluded, media_only=False, failed=None):
         stack = [(root, not media_only)]
         while stack:
             d, ok = stack.pop()
@@ -515,6 +559,8 @@ class Scanner:
                         except OSError:
                             continue
             except OSError:
+                if failed is not None:
+                    failed.append(d.rstrip("/") + "/")
                 continue
 
     def _run(self):
@@ -531,10 +577,10 @@ class Scanner:
         roots = scan_roots(cfg)
         drives = set(roots) - set(cfg["folders"])
         known = {r["path"]: (r["size"], r["mtime"]) for r in db.execute("SELECT path, size, mtime FROM items")}
-        seen, new = set(), []
+        seen, new, failed = set(), [], []
         now = time.time()
         for root in roots:
-            for path, kind, ext, size, mtime in self._walk(root, excluded, root in drives):
+            for path, kind, ext, size, mtime in self._walk(root, excluded, root in drives, failed):
                 seen.add(path)
                 old = known.get(path)
                 if old is None:
@@ -551,7 +597,10 @@ class Scanner:
         # Files that disappeared: forget them, but only under roots that are still there
         # (an unplugged drive should not wipe its favorites and albums).
         live_roots = tuple(r.rstrip("/") + "/" for r in roots)
-        gone = [p for p in known if p not in seen and p.startswith(live_roots)]
+        # Folders that could not be read (no permission, drive being unplugged...) keep their items.
+        blocked = tuple(failed)
+        gone = [p for p in known if p not in seen and p.startswith(live_roots)
+                and not (blocked and p.startswith(blocked))]
         for i in range(0, len(gone), 500):
             chunk = gone[i:i + 500]
             q = ",".join("?" * len(chunk))
@@ -576,6 +625,7 @@ class Scanner:
             db.commit()
         self._pair_live_photos(db)
         self._empty_old_trash(db)
+        tidy_cache()
         db.commit()
         db.close()
 
