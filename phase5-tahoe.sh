@@ -139,7 +139,7 @@ override() {  # override <desktop file name> <Name or -> <Icon>
 # (it follows the MacTahoe theme). It needs sudo, so it is only used when present:
 #   sudo apt install gnome-software gnome-software-plugin-snap gnome-software-plugin-flatpak
 if [ -f /usr/share/applications/org.gnome.Software.desktop ]; then
-  override org.gnome.Software.desktop "App Store" appstore
+  override org.gnome.Software.desktop "App Store" org.gnome.Software
   SS=/var/lib/snapd/desktop/applications/snap-store_snap-store.desktop
   if [ -f "$SS" ]; then
     sed '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "$SS" > "$APPS/snap-store_snap-store.desktop"
@@ -148,7 +148,7 @@ if [ -f /usr/share/applications/org.gnome.Software.desktop ]; then
   fi
   gsettings set org.gnome.shell favorite-apps "$(gsettings get org.gnome.shell favorite-apps | sed 's/snap-store_snap-store.desktop/org.gnome.Software.desktop/')"
 else
-  override snap-store_snap-store.desktop "App Store" appstore
+  override snap-store_snap-store.desktop "App Store" org.gnome.Software
   warn "for a Mac-like App Store run: sudo apt install gnome-software gnome-software-plugin-snap gnome-software-plugin-flatpak, then run this script again"
 fi
 override firefox_firefox.desktop "Safari" safari
