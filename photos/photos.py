@@ -149,7 +149,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Photos", default_width=1280, default_height=820)
         self.db = lib.connect()
-        self.thumbs = lib.Thumbnailer(workers=8)
+        self.thumbs = lib.Thumbnailer(workers=4)
         self.textures = {}            # item id -> Gdk.Texture (small LRU)
         self.waiting = {}             # item id -> [Gtk.Picture] waiting for a thumbnail
         self.cell_size = 180
@@ -270,6 +270,9 @@ class Window(Adw.ApplicationWindow):
         rc = Gtk.GestureClick(button=3)
         rc.connect("pressed", self.on_grid_right_click)
         self.grid.add_controller(rc)
+        one = Gtk.GestureClick(button=1)        # one click opens, like Photos on iPhone/iPad
+        one.connect("released", self.on_grid_click)
+        self.grid.add_controller(one)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.on_grid_key)
         self.grid.add_controller(keys)
@@ -345,6 +348,7 @@ class Window(Adw.ApplicationWindow):
                 right.set_label("")
             right.set_visible(bool(right.get_label()))
             pic.item_id = it.id
+            pic.position = li.get_position()
             self.set_thumb(pic, it)
 
         def unbind(_f, li):
@@ -377,8 +381,8 @@ class Window(Adw.ApplicationWindow):
 
     def _remember(self, item_id, tex):
         self.textures[item_id] = tex
-        if len(self.textures) > 1500:
-            for k in list(self.textures)[:300]:
+        if len(self.textures) > 350:          # ~0.5 MB each
+            for k in list(self.textures)[:100]:
                 del self.textures[k]
 
     def _thumb_ready(self, item_id, px):
@@ -587,7 +591,27 @@ class Window(Adw.ApplicationWindow):
         return [self.filtered.get_item(bits.get_nth(i)) for i in range(bits.get_size())]
 
     def on_grid_activate(self, _grid, pos):
-        self.open_viewer(pos)
+        if not getattr(self, "_just_opened", False):
+            self.open_viewer(pos)
+
+    def on_grid_click(self, gesture, n_press, x, y):
+        mods = gesture.get_current_event_state()
+        if n_press != 1 or mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK):
+            return          # Ctrl/Shift click = select several
+        w = self.grid.pick(x, y, Gtk.PickFlags.DEFAULT)
+        while w is not None and w is not self.grid:
+            if isinstance(w, Gtk.Overlay) and hasattr(w.get_child(), "position"):
+                w = w.get_child()
+            if hasattr(w, "position"):
+                break
+            w = w.get_parent()
+        if w is None or not hasattr(w, "position"):
+            return
+        pos = w.position
+        if 0 <= pos < self.filtered.get_n_items() and self.filtered.get_item(pos).id == w.item_id:
+            self._just_opened = True          # the double click that follows must not open it twice
+            GLib.timeout_add(500, lambda: setattr(self, "_just_opened", False) or False)
+            self.open_viewer(pos)
 
     def on_grid_key(self, _ctl, keyval, _code, state):
         items = self.selected_items()
@@ -740,14 +764,20 @@ class Window(Adw.ApplicationWindow):
         def done(_d, resp):
             if resp != "delete":
                 return
+            failed = 0
             for it in items:
                 try:
                     Gio.File.new_for_path(it.path).trash(None)
-                except GLib.Error:
-                    pass
+                except GLib.Error as e:
+                    if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND):
+                        failed += 1
+                        continue
                 self.db.execute("DELETE FROM album_items WHERE item_id=?", (it.id,))
                 self.db.execute("DELETE FROM items WHERE id=?", (it.id,))
             self.db.commit()
+            if failed:
+                self.toast(f"{failed} item{'s' if failed != 1 else ''} could not be moved to the Trash "
+                           "(read-only drive or no permission)")
             self.reload(keep_scroll=True)
         d.connect("response", done)
         d.present(self)
@@ -1005,6 +1035,9 @@ class Viewer(Adw.NavigationPage):
         tv.add_top_bar(hb)
         tv.set_content(self.split)
         self.set_child(tv)
+        self.toolbar_view = tv
+        self.arrows = (prev_btn, next_btn)
+        self.immersive = False
 
         group = Gio.SimpleActionGroup()
         for name, fn in (("open-with", lambda *_: win.open_with(self.item)),
@@ -1022,13 +1055,26 @@ class Viewer(Adw.NavigationPage):
         zoom = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
         zoom.connect("scroll", self.on_scroll)
         self.pic_scroll.add_controller(zoom)
+        self._pointer = (None, None)
+        self._zoom_target = None
+        self.pic_scroll.get_hadjustment().connect("changed", self._apply_zoom_target)
+        self.pic_scroll.get_vadjustment().connect("changed", self._apply_zoom_target)
+        where = Gtk.EventControllerMotion()
+        where.connect("motion", lambda c, x, y: setattr(self, "_pointer", (x, y)))
+        self.pic_scroll.add_controller(where)
+        self._pinch = 1.0
+        pinch = Gtk.GestureZoom()
+        pinch.connect("begin", self.on_pinch_begin)
+        pinch.connect("scale-changed", self.on_pinch)
+        pinch.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.pic_scroll.add_controller(pinch)
         dbl = Gtk.GestureClick()
         dbl.connect("pressed", lambda g, n, x, y: n == 2 and self.toggle_zoom())
         self.picture.add_controller(dbl)
         swipe = Gtk.GestureSwipe()
-        swipe.connect("swipe", lambda g, vx, vy: abs(vx) > 600 and abs(vx) > abs(vy) and self.go(-1 if vx > 0 else 1))
+        swipe.connect("swipe", lambda g, vx, vy: not self.zoomed and abs(vx) > 600 and abs(vx) > abs(vy) and self.go(-1 if vx > 0 else 1))
         main.add_controller(swipe)
-        self.connect("hidden", lambda *_: self.stop_video())
+        self.connect("hidden", lambda *_: (self.set_immersive(False), self.stop_video()))
         self.connect("shown", lambda *_: self.grab_focus())
         self.set_focusable(True)
         self.show_item()
@@ -1040,6 +1086,8 @@ class Viewer(Adw.NavigationPage):
     # ---------------------------------------------------------------- display
     def show_item(self):
         it = self.item
+        if it.kind != "video":
+            self.set_immersive(False)
         self.stop_video()
         self.zoomed = False
         self.rotation = 0
@@ -1174,18 +1222,45 @@ class Viewer(Adw.NavigationPage):
             box.append(w)
         self.controls = box
         motion = Gtk.EventControllerMotion()
-        motion.connect("motion", lambda *_: self.show_controls())
+        motion.connect("motion", self._on_motion)
         self.video_box.add_controller(motion)
         click = Gtk.GestureClick()
-        click.connect("released", lambda g, n, x, y: g.get_widget().pick(x, y, 0) is self.video_pic and self.toggle_play())
+        click.connect("released", lambda g, n, x, y: g.get_widget().pick(x, y, 0) is self.video_pic
+                      and self.set_immersive(not self.immersive))
         self.video_box.add_controller(click)
         return box
 
+    def set_immersive(self, on):
+        """Click the video: full screen with nothing on top. Click again: back to normal."""
+        if on == self.immersive:
+            return
+        self.immersive = on
+        self.toolbar_view.set_reveal_top_bars(not on)
+        for b in self.arrows:
+            b.set_visible(not on)
+        if on:
+            self._info_was = self.info_btn.get_active()
+            self.info_btn.set_active(False)
+            self.win.fullscreen()
+            self.controls.set_opacity(0)
+        else:
+            self.win.unfullscreen()
+            self.info_btn.set_active(getattr(self, "_info_was", False))
+            self.show_controls()
+
     def show_controls(self):
+        if self.immersive:
+            return
         self.controls.set_opacity(1)
         if getattr(self, "_hide_id", 0):
             GLib.source_remove(self._hide_id)
         self._hide_id = GLib.timeout_add(2500, self._hide_controls)
+
+    def _on_motion(self, _ctl, x, y):
+        # ignore the fake motion GTK sends when the window changes size
+        if (x, y) != getattr(self, "_last_xy", None):
+            self._last_xy = (x, y)
+            self.show_controls()
 
     def _hide_controls(self):
         self._hide_id = 0
@@ -1295,7 +1370,7 @@ class Viewer(Adw.NavigationPage):
         # return to the still photo when the short clip ends
         GLib.timeout_add(int((self.win.db.execute("SELECT duration FROM items WHERE path=?", (it.live_video,))
                               .fetchone() or {"duration": 3})["duration"] * 1000) + 400,
-                         lambda: (self.stop_video(), back()) and False)
+                         lambda: self.item is it and (self.stop_video(), back()) and False)
 
     # ---------------------------------------------------------------- actions
     def go(self, step):
@@ -1314,7 +1389,12 @@ class Viewer(Adw.NavigationPage):
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Up):
             self.go(-1)
         elif keyval == Gdk.KEY_Escape:
-            self.win.nav.pop()
+            if self.immersive:
+                self.set_immersive(False)
+            else:
+                self.win.nav.pop()
+        elif keyval in (Gdk.KEY_f, Gdk.KEY_F) and self.item.kind == "video":
+            self.set_immersive(not self.immersive)
         elif keyval == Gdk.KEY_space:
             if self.item.kind == "video":
                 self.toggle_play()
@@ -1375,6 +1455,7 @@ class Viewer(Adw.NavigationPage):
         self.win.toast("Copied")
 
     def toggle_zoom(self):
+        self._zoom_target = None
         if self.zoomed:
             self.picture.set_size_request(-1, -1)
             self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
@@ -1382,7 +1463,8 @@ class Viewer(Adw.NavigationPage):
         else:
             self.zoom_by(2.0)
 
-    def zoom_by(self, factor):
+    def zoom_by(self, factor, cx=None, cy=None):
+        """Zoom keeping the point (cx, cy) of the view still (the middle if not given)."""
         tex = self.picture.get_paintable()
         if tex is None or self.item.kind != "photo":
             return
@@ -1394,20 +1476,65 @@ class Viewer(Adw.NavigationPage):
             iw, ih = tex.get_intrinsic_width(), tex.get_intrinsic_height()
             s = min(sw / max(1, iw), sh / max(1, ih))
             w, h = iw * s, ih * s
+        old_w, old_h = w, h
+        iw = max(1, tex.get_intrinsic_width())
+        factor = min(factor, 6 * iw / max(1, w))            # at most 6x the real pixels
         w, h = int(w * factor), int(h * factor)
         if w <= self.pic_scroll.get_width() and h <= self.pic_scroll.get_height():
             self.zoomed = True
             self.toggle_zoom()
             return
+        sw, sh = self.pic_scroll.get_width(), self.pic_scroll.get_height()
+        cx = sw / 2 if cx is None else cx
+        cy = sh / 2 if cy is None else cy
+        ha, va = self.pic_scroll.get_hadjustment(), self.pic_scroll.get_vadjustment()
+        # where the anchor sits on the picture (the picture is centred while it is smaller than the view)
+        hv, vv = self._zoom_target or (ha.get_value(), va.get_value())   # pending pinch steps count too
+        px = hv + cx - max(0, (sw - old_w) / 2)
+        py = vv + cy - max(0, (sh - old_h) / 2)
+        rx, ry = w / max(1, old_w), h / max(1, old_h)
         self.picture.set_content_fit(Gtk.ContentFit.FILL)
-        self.picture.set_size_request(min(w, 20000), min(h, 20000))
+        self.picture.set_size_request(w, h)
         self.zoomed = True
+
+        self._zoom_target = (max(0, px * rx - cx + max(0, (sw - w) / 2)),
+                             max(0, py * ry - cy + max(0, (sh - h) / 2)))
+        self._apply_zoom_target()
+
+    def _apply_zoom_target(self, *_):
+        """Scroll to the wanted spot once GTK has made the scroll area big enough."""
+        if not self._zoom_target:
+            return
+        ha, va = self.pic_scroll.get_hadjustment(), self.pic_scroll.get_vadjustment()
+        tx, ty = self._zoom_target
+        done = True
+        for adj, t in ((ha, tx), (va, ty)):
+            if adj.get_upper() - adj.get_page_size() + 1 >= t:
+                adj.set_value(t)
+            else:
+                done = False
+        if done:
+            self._zoom_target = None
 
     def on_scroll(self, ctl, _dx, dy):
         if ctl.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
-            self.zoom_by(0.9 if dy > 0 else 1.1)
+            self.zoom_by(0.9 if dy > 0 else 1.1, *self._pointer)
             return True
         return False
+
+    def on_pinch_begin(self, gesture, _seq):
+        self._pinch = 1.0
+
+    def on_pinch(self, gesture, scale):
+        """Touchpad pinch (two fingers apart/together) zooms where the fingers are."""
+        if self.item.kind != "photo" or scale <= 0:
+            return
+        step = scale / self._pinch
+        if abs(step - 1) < 0.01:
+            return
+        self._pinch = scale
+        ok, cx, cy = gesture.get_bounding_box_center()
+        self.zoom_by(step, *((cx, cy) if ok else (None, None)))
 
     def on_slideshow(self, btn):
         if btn.get_active():
