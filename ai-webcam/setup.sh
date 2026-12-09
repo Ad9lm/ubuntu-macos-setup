@@ -14,6 +14,11 @@ echo "== Python environment ($VENV) =="
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q torch torchvision --index-url https://download.pytorch.org/whl/cu128
 "$VENV/bin/pip" install -q opencv-python-headless numpy
+# TensorRT makes the upscaler ~2x faster. Its wheels are large: unpack on disk, not in /tmp (RAM).
+mkdir -p "$HOME/.cache/ai-webcam-tmp"
+TMPDIR="$HOME/.cache/ai-webcam-tmp" "$VENV/bin/pip" install -q --extra-index-url https://pypi.nvidia.com \
+  tensorrt-cu12 onnx || echo "  TensorRT not installed: the app will use PyTorch (slower)"
+rm -rf "$HOME/.cache/ai-webcam-tmp"
 
 echo "== Model weights =="
 get() {  # url sha256
