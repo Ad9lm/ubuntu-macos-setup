@@ -42,6 +42,17 @@ if [ -f "$APPS_ICON" ]; then
   done
   ok "Apps icon set for the dock"
 fi
+# The shell theme paints that picture as the button's background, but the dock also draws
+# the icon "view-app-grid-ubuntu-symbolic" (black dots) on top. An empty one leaves just the picture.
+for t in MacTahoe MacTahoe-dark MacTahoe-light; do
+  for d in actions/symbolic actions@2x/symbolic; do
+    [ -d "$HOME/.local/share/icons/$t/$d" ] || continue
+    rm -f "$HOME/.local/share/icons/$t/$d/view-app-grid-ubuntu-symbolic.svg"
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' \
+      > "$HOME/.local/share/icons/$t/$d/view-app-grid-ubuntu-symbolic.svg"
+  done
+  [ -d "$HOME/.local/share/icons/$t" ] && gtk-update-icon-cache -f -q "$HOME/.local/share/icons/$t" 2>/dev/null
+done
 
 echo "== Wallpaper =="
 WP="$HOME/Pictures/Wallpapers"; mkdir -p "$WP"
