@@ -88,7 +88,24 @@ def find_vcam():
 
 # ============================================================ camera controls
 V4L2_CID_EXPOSURE_AUTO_PRIORITY = 0x009A0903
+V4L2_CID_PRIVACY = 0x009A0910          # 1 = camera privacy switch / shutter / Fn key is on
+VIDIOC_G_CTRL = 0xC008561B
 VIDIOC_S_CTRL = 0xC008561C             # _IOWR('V', 28, struct v4l2_control {u32 id; s32 value})
+
+
+def get_control(device, cid):
+    try:
+        fd = os.open(device, os.O_RDWR)
+    except OSError:
+        return None
+    try:
+        buf = bytearray(struct.pack("Ii", cid, 0))
+        fcntl.ioctl(fd, VIDIOC_G_CTRL, buf)
+        return struct.unpack("Ii", buf)[1]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def set_control(device, cid, value):
@@ -162,6 +179,10 @@ class Capture:
                     fails = 0
                 continue
             fails = 0
+            if self.seq % 30 == 0:          # a black picture is usually the privacy switch
+                black = float(img[::16, ::16].max()) < 3
+                self.error = ("Camera privacy mode is on: open the lens cover or press the camera key "
+                              "(often Fn + F6)") if black and get_control(self.device, V4L2_CID_PRIVACY) == 1 else ""
             with self.cond:
                 self.frame, self.stamp = img, time.perf_counter()
                 self.seq += 1
@@ -616,8 +637,7 @@ class Engine:
                 self._ensure_output()
                 last_out_check = now
             img, stamp, seq2 = self.cap.wait(seq)
-            if self.cap.error:
-                self.stats.error = self.cap.error
+            self.stats.error = self.cap.error
             if img is None or seq2 == seq:
                 continue
             seq = seq2
