@@ -31,6 +31,15 @@ clone https://github.com/vinceliuice/MacTahoe-icon-theme.git MacTahoe-icon-theme
 mkdir -p "$HOME/.local/share/icons"
 rm -rf "$HOME/.local/share/icons/MacTahoe-cursors"
 cp -r MacTahoe-icon-theme/cursors/dist "$HOME/.local/share/icons/MacTahoe-cursors" && ok "cursors installed" || warn "cursors failed"
+# The dock's "show apps" button asks for view-app-grid-ubuntu-symbolic; give it the colorful
+# macOS Tahoe "Apps" icon instead of the Ubuntu one.
+for t in MacTahoe MacTahoe-dark MacTahoe-light; do
+  for d in actions/symbolic actions@2x/symbolic; do
+    [ -d "$HOME/.local/share/icons/$t/$d" ] && ln -sf ../../apps/scalable/view-app-grid.svg \
+      "$HOME/.local/share/icons/$t/$d/view-app-grid-ubuntu-symbolic.svg"
+  done
+  [ -d "$HOME/.local/share/icons/$t" ] && gtk-update-icon-cache -f -q "$HOME/.local/share/icons/$t" 2>/dev/null
+done
 
 echo "== Wallpaper =="
 WP="$HOME/Pictures/Wallpapers"; mkdir -p "$WP"
