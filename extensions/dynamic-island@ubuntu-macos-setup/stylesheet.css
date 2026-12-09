@@ -1,8 +1,21 @@
+/* Dynamic Island. The background color is set from the code so it can follow
+   the glass transparency and light/dark mode; these are the defaults. */
 .di-island {
+  background-color: rgba(28, 28, 30, 0.65);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.di-island.di-light {
+  color: #1d1d1f;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+.di-island.di-black {
   background-color: #000000;
   color: #ffffff;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  border-width: 0;
 }
+.di-island.di-raised { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.30); }
+.di-island.di-light.di-raised { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
 
 .di-content { padding: 0 12px; }
 .di-content-expanded { padding: 14px 16px; spacing: 10px; }
@@ -22,8 +35,6 @@
   color: #ffffff;
 }
 .di-chip:hover { background-color: rgba(255, 255, 255, 0.24); }
-.di-chip-on { background-color: #5e5ce6; }
-.di-chip-on:hover { background-color: #7472ff; }
 
 .di-round {
   background-color: rgba(255, 255, 255, 0.13);
@@ -36,6 +47,7 @@
 
 .di-art { border-radius: 10px; background-color: rgba(255, 255, 255, 0.08); }
 .di-art-small { border-radius: 6px; background-color: rgba(255, 255, 255, 0.08); }
+.di-shot { border: 1px solid rgba(255, 255, 255, 0.25); }
 
 .di-bar { background-color: #ffffff; border-radius: 2px; }
 .di-bars { spacing: 2px; }
@@ -43,8 +55,34 @@
 .di-level { background-color: rgba(255, 255, 255, 0.22); border-radius: 3px; }
 .di-level-fill { background-color: #ffffff; border-radius: 3px; }
 
-.di-green { color: #34c759; }
-.di-red { color: #ff453a; }
-.di-orange { color: #ff9f0a; }
-.di-purple { color: #bf5af2; }
-.di-blue { color: #0a84ff; }
+.di-rec-dot { background-color: #ff453a; }
+
+/* Light mode (glass style only) */
+.di-light .di-title,
+.di-light .di-label,
+.di-light .di-big,
+.di-light .di-clock,
+.di-light .di-chip,
+.di-light .di-round { color: #1d1d1f; }
+.di-light .di-sub { color: rgba(0, 0, 0, 0.55); }
+.di-light .di-chip,
+.di-light .di-round { background-color: rgba(0, 0, 0, 0.07); }
+.di-light .di-chip:hover,
+.di-light .di-round:hover { background-color: rgba(0, 0, 0, 0.14); }
+.di-light .di-art,
+.di-light .di-art-small { background-color: rgba(0, 0, 0, 0.06); }
+.di-light .di-shot { border-color: rgba(0, 0, 0, 0.15); }
+.di-light .di-bar,
+.di-light .di-level-fill { background-color: #1d1d1f; }
+.di-light .di-level { background-color: rgba(0, 0, 0, 0.15); }
+
+/* Colored items keep their color in both modes (declared last on purpose) */
+.di-island .di-chip-on { background-color: #5e5ce6; color: #ffffff; }
+.di-island .di-chip-red { background-color: #ff453a; color: #ffffff; }
+.di-island .di-chip-red:hover { background-color: #ff6961; }
+.di-island .di-chip-red .di-label { color: #ffffff; }
+.di-island .di-green { color: #34c759; }
+.di-island .di-red { color: #ff453a; }
+.di-island .di-orange { color: #ff9f0a; }
+.di-island .di-purple { color: #bf5af2; }
+.di-island .di-blue { color: #0a84ff; }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.dynamic-island" path="/org/gnome/shell/extensions/dynamic-island/">
+    <key name="style" type="s">
+      <choices>
+        <choice value="glass"/>
+        <choice value="black"/>
+      </choices>
+      <default>'black'</default>
+      <summary>Island style</summary>
+      <description>"glass" follows light/dark mode and the glass transparency; "black" is a solid black island like the MacBook notch (the default).</description>
+    </key>
+    <key name="glass-opacity" type="i">
+      <range min="10" max="100"/>
+      <default>65</default>
+      <summary>Glass opacity</summary>
+      <description>How solid the glass is, in percent. The open island is always a bit more solid so text stays readable.</description>
+    </key>
+  </schema>
+</schemalist>

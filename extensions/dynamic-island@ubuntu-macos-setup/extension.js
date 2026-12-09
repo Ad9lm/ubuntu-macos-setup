@@ -1,7 +1,11 @@
 // Dynamic Island for GNOME Shell 50.
 // A black pill at the top center that changes with what is happening:
 // media, volume/brightness, charging, Bluetooth, Do Not Disturb,
-// notifications and a built-in timer. Hover or click it to expand.
+// notifications, screenshots, screen recording and a built-in timer.
+// Hover or click it to expand. When two things run at once (for example
+// music and a timer) the second one shows in a small bubble next to it.
+// It is solid black by default, like the MacBook notch; a glass style that
+// follows light/dark mode and the Liquid Glass transparency is optional.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -11,12 +15,14 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Mpris from 'resource:///org/gnome/shell/ui/mpris.js';
+import * as Screenshot from 'resource:///org/gnome/shell/ui/screenshot.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const ANIM_MS = 380;
 const HOVER_OPEN_MS = 350;
 const HOVER_CLOSE_MS = 450;
-const EXPANDED_WIDTH = 400;
+const EXPANDED_WIDTH = 420;
+const BUBBLE = 30;
 
 const UPOWER_CHARGING = 1;
 const UPOWER_DISCHARGING = 2;
@@ -65,13 +71,17 @@ function cssUrl(path) {
 }
 
 class Island {
-    constructor() {
+    constructor(settings) {
+        this._settings = settings;
         this._timeouts = new Map();
         this._sources = new Set();
         this._event = null;
         this._expanded = false;
         this._timer = null;
-        this._timerLabels = [];
+        this._live = [];
+        this._recording = false;
+        this._recStart = 0;
+        this._bubbleWanted = false;
         this._lastPlayer = null;
         this._battery = {state: 0, percent: -1, lowWarned: 101};
         this._destroyed = false;
@@ -90,6 +100,25 @@ class Island {
         });
         this._actor.add_child(this._clip);
         Main.layoutManager.addTopChrome(this._actor, {trackFullscreen: true});
+
+        // Second live activity (iPhone style): a small circle next to the island
+        this._bubble = new St.Widget({
+            style_class: 'di-island di-bubble',
+            reactive: true,
+            visible: false,
+            opacity: 0,
+            width: BUBBLE,
+            height: BUBBLE,
+            layout_manager: new Clutter.BinLayout(),
+        });
+        this._bubble.set_pivot_point(0.5, 0.5);
+        Main.layoutManager.addTopChrome(this._bubble, {trackFullscreen: true});
+        this._bubble.connect('button-release-event', () => {
+            this._cancel('hover-open');
+            this._expanded = true;
+            this._render();
+            return Clutter.EVENT_STOP;
+        });
 
         this._actor.connect('notify::hover', () => this._onHover());
         this._actor.connect('button-release-event', () => {
@@ -113,6 +142,8 @@ class Island {
         this._setupDnd();
         this._setupBattery();
         this._setupBluetooth();
+        this._setupCapture();
+        this._setupTheme();
 
         this._render(false);
     }
@@ -195,27 +226,49 @@ class Island {
         if (this._destroyed)
             return;
         let view;
+        let secondary = null;
         try {
-            if (this._event)
+            if (this._event) {
                 view = this._event.build();
-            else if (this._expanded)
+            } else if (this._expanded) {
                 view = this._buildExpanded();
-            else if (this._timer)
-                view = this._buildTimerCompact();
-            else if (this._activePlayer())
-                view = this._buildMediaCompact(this._activePlayer());
-            else
-                view = this._buildIdle();
+            } else {
+                const acts = this._activities();
+                view = acts.length ? this._buildCompactFor(acts[0]) : this._buildIdle();
+                secondary = acts[1] ?? null;
+            }
         } catch (e) {
             logError(e, 'Dynamic Island: render');
             view = this._buildIdle();
+            secondary = null;
         }
-        this._swap(view, animate);
+        this._swap(view, animate, secondary);
     }
 
-    _swap(view, animate) {
+    // Live activities, most important first
+    _activities() {
+        const acts = [];
+        if (this._recording)
+            acts.push({type: 'recording'});
+        if (this._timer)
+            acts.push({type: 'timer'});
+        const player = this._activePlayer();
+        if (player)
+            acts.push({type: 'media', player});
+        return acts;
+    }
+
+    _buildCompactFor(act) {
+        if (act.type === 'recording')
+            return this._buildRecordingCompact();
+        if (act.type === 'timer')
+            return this._buildTimerCompact();
+        return this._buildMediaCompact(act.player);
+    }
+
+    _swap(view, animate, secondary = null) {
         this._cancel('bars');
-        this._timerLabels = view.timerLabels ?? [];
+        this._live = view.live ?? [];
         const old = this._clip.get_first_child();
         if (old) {
             old.remove_all_transitions();
@@ -229,20 +282,28 @@ class Island {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
-        const [w, h, r] = [view.width, view.height, view.radius ?? Math.round(view.height / 2)];
+        const w = view.width;
+        const h = view.height;
+        const r = view.radius ?? Math.round(h / 2);
+        const raised = h > 30;
         const panelHeight = Main.panel?.height ?? 32;
         const x = Math.round(monitor.x + (monitor.width - w) / 2);
         const y = Math.round(monitor.y + Math.max(2, (panelHeight - 30) / 2));
-        this._actor.set_style(`border-radius: ${r}px;`);
+        this._actor.set_style(`border-radius: ${r}px; background-color: ${this._bg(raised)};`);
+        if (raised)
+            this._actor.add_style_class_name('di-raised');
+        else
+            this._actor.remove_style_class_name('di-raised');
+        this._placeBubble(secondary, x + w + 8, y, animate);
 
+        const kind = view.kind ?? 'other';
         if (!animate) {
-            this._kind = view.kind ?? 'other';
+            this._kind = kind;
             this._actor.remove_all_transitions();
             this._actor.set_position(x, y);
             this._actor.set_size(w, h);
             return;
         }
-        const kind = view.kind ?? 'other';
         if (kind !== this._kind) {
             view.actor.opacity = 0;
             view.actor.ease({opacity: 255, duration: 220, delay: 90, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
@@ -253,6 +314,60 @@ class Island {
             duration: ANIM_MS,
             mode: Clutter.AnimationMode.EASE_OUT_BACK,
         });
+    }
+
+    _placeBubble(act, x, y, animate) {
+        const b = this._bubble;
+        b.destroy_all_children();
+        this._bubbleWanted = !!act;
+        if (!act) {
+            if (b.visible) {
+                b.ease({
+                    opacity: 0, scale_x: 0.4, scale_y: 0.4,
+                    duration: 180,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onStopped: finished => {
+                        if (finished && !this._bubbleWanted)
+                            b.visible = false;
+                    },
+                });
+            }
+            return;
+        }
+        const content = this._bubbleContent(act);
+        content.x_align = Clutter.ActorAlign.CENTER;
+        content.y_align = Clutter.ActorAlign.CENTER;
+        b.add_child(content);
+        b.set_style(`border-radius: ${BUBBLE / 2}px; background-color: ${this._bg(false)};`);
+        const showing = b.visible && b.opacity > 0;
+        b.visible = true;
+        if (!animate) {
+            b.remove_all_transitions();
+            b.set_position(x, y);
+            b.opacity = 255;
+            b.scale_x = b.scale_y = 1;
+            return;
+        }
+        if (!showing) {
+            // grows out of the island's right edge
+            b.remove_all_transitions();
+            b.set_position(x - BUBBLE, y);
+            b.opacity = 0;
+            b.scale_x = b.scale_y = 0.4;
+        }
+        b.ease({
+            x, y, opacity: 255, scale_x: 1, scale_y: 1,
+            duration: ANIM_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_BACK,
+        });
+    }
+
+    _bubbleContent(act) {
+        if (act.type === 'recording')
+            return this._recDot(10);
+        if (act.type === 'timer')
+            return icon({icon_name: 'alarm-symbolic'}, 15, 'di-orange');
+        return this._art(act.player, 18, 'di-art-small');
     }
 
     // ---------------------------------------------------------------- views
@@ -327,7 +442,7 @@ class Island {
             kind: 'timer',
             actor: this._compact(icon({icon_name: 'alarm-symbolic'}, 15, 'di-orange'), t),
             width: 200, height: 30,
-            timerLabels: [t],
+            live: [{label: t, text: () => fmtTime(this._timerRemaining())}],
         };
     }
 
@@ -368,7 +483,7 @@ class Island {
         box.add_child(this._button(icon({icon_name: this._timer.paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic'}, 14),
             'di-round', () => this._timerToggle()));
         box.add_child(this._button(icon({icon_name: 'window-close-symbolic'}, 14), 'di-round', () => this._timerCancel()));
-        return {actor: box, height: 40, timerLabel: t};
+        return {actor: box, height: 40, live: [{label: t, text: () => fmtTime(this._timerRemaining())}]};
     }
 
     _infoSection() {
@@ -403,25 +518,30 @@ class Island {
         box.add_child(this._button(icon({icon_name: 'camera-photo-symbolic'}, 14), 'di-round', () => {
             this._expanded = false;
             this._render();
-            Main.screenshotUI?.open().catch(e => logError(e, 'Dynamic Island'));
+            Screenshot.showScreenshotUI();
         }));
+        if (!this._recording) {
+            box.add_child(this._button(icon({icon_name: 'media-record-symbolic'}, 14, 'di-red'), 'di-round', () => {
+                this._expanded = false;
+                this._render();
+                Screenshot.showScreenRecordingUI();
+            }));
+        }
         return {actor: box, height: 32};
     }
 
     _buildExpanded() {
         const outer = vbox(10, {style_class: 'di-content-expanded'});
         const sections = [];
+        if (this._recording)
+            sections.push(this._recordingSection());
         const player = this._activePlayer();
         if (player)
             sections.push(this._mediaSection(player));
         else
             sections.push(this._infoSection());
-        let timerLabels = [];
-        if (this._timer) {
-            const ts = this._timerSection();
-            sections.push(ts);
-            timerLabels = [ts.timerLabel];
-        }
+        if (this._timer)
+            sections.push(this._timerSection());
         sections.push(this._quickSection());
         for (const s of sections)
             outer.add_child(s.actor);
@@ -432,7 +552,7 @@ class Island {
             width: EXPANDED_WIDTH,
             height,
             radius: 30,
-            timerLabels,
+            live: sections.flatMap(sec => sec.live ?? []),
             onShown: () => sections.forEach(s => s.start?.()),
         };
     }
@@ -587,7 +707,13 @@ class Island {
     }
 
     _onBanner(n) {
-        if (n.acknowledged || n.urgency === URGENCY_LOW)
+        if (n.acknowledged)
+            return;
+        if (this._isCapture(n.source)) {
+            this._onCaptureNotification(n);
+            return;
+        }
+        if (n.urgency === URGENCY_LOW)
             return;
         if (!n.source?.policy?.showBanners && n.urgency !== URGENCY_CRITICAL)
             return;
@@ -748,7 +874,7 @@ class Island {
     _timerStart(seconds) {
         this._timer = {end: GLib.get_monotonic_time() + seconds * 1e6, paused: false, remaining: seconds};
         this._expanded = false;
-        this._tickTimer();
+        this._ensureTicker();
         this._render();
     }
 
@@ -759,7 +885,7 @@ class Island {
             this._timer.remaining += seconds;
         else
             this._timer.end += seconds * 1e6;
-        this._updateTimerLabels();
+        this._updateLive();
     }
 
     _timerToggle() {
@@ -768,38 +894,35 @@ class Island {
         if (this._timer.paused) {
             this._timer.end = GLib.get_monotonic_time() + this._timer.remaining * 1e6;
             this._timer.paused = false;
-            this._tickTimer();
+            this._ensureTicker();
         } else {
             this._timer.remaining = this._timerRemaining();
             this._timer.paused = true;
-            this._cancel('timer');
         }
         this._render(false);
     }
 
     _timerCancel() {
-        this._cancel('timer');
         this._timer = null;
         this._render();
     }
 
-    _updateTimerLabels() {
-        const text = fmtTime(this._timerRemaining());
-        for (const l of this._timerLabels)
-            l.text = text;
+    _updateLive() {
+        for (const l of this._live)
+            l.label.text = l.text();
     }
 
-    _tickTimer() {
-        this._repeat('timer', 250, () => {
-            if (!this._timer || this._timer.paused)
-                return false;
-            if (this._timerRemaining() <= 0) {
+    // Updates the timer and recording clocks; stops when neither is running
+    _ensureTicker() {
+        if (this._timeouts.has('tick'))
+            return;
+        this._repeat('tick', 250, () => {
+            if (this._timer && !this._timer.paused && this._timerRemaining() <= 0) {
                 this._timer = null;
                 this._timerDone();
-                return false;
             }
-            this._updateTimerLabels();
-            return true;
+            this._updateLive();
+            return !!((this._timer && !this._timer.paused) || this._recording);
         });
     }
 
@@ -813,6 +936,193 @@ class Island {
             iconName: 'alarm-symbolic', iconClass: 'di-orange',
             title: 'Timer', detail: 'Done', detailClass: 'di-orange', width: 240,
         }), 8000);
+    }
+
+    // ----------------------------------------------- screenshots, recording
+    _setupCapture() {
+        const ui = Main.screenshotUI;
+        if (!ui)
+            return;
+        this._recording = !!ui.screencast_in_progress;
+        if (this._recording) {
+            this._recStart = GLib.get_monotonic_time();
+            this._ensureTicker();
+        }
+        ui.connectObject('notify::screencast-in-progress', () => {
+            const on = !!ui.screencast_in_progress;
+            if (on === this._recording)
+                return;
+            this._recording = on;
+            if (on) {
+                this._recStart = GLib.get_monotonic_time();
+                this._ensureTicker();
+            }
+            this._render();
+        }, this);
+    }
+
+    _recElapsed() {
+        return (GLib.get_monotonic_time() - this._recStart) / 1e6;
+    }
+
+    _recDot(size) {
+        const dot = new St.Widget({
+            style_class: 'di-rec-dot',
+            width: size,
+            height: size,
+            style: `border-radius: ${size / 2}px;`,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        dot.connect('notify::mapped', () => {
+            if (!dot.mapped)
+                return;
+            dot.remove_all_transitions();
+            dot.opacity = 255;
+            dot.ease({
+                opacity: 70,
+                duration: 850,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                repeatCount: -1,
+                autoReverse: true,
+            });
+        });
+        return dot;
+    }
+
+    _buildRecordingCompact() {
+        const t = label(fmtTime(this._recElapsed()), 'di-label di-red');
+        return {
+            kind: 'recording',
+            actor: this._compact(this._recDot(10), t),
+            width: 190, height: 30,
+            live: [{label: t, text: () => fmtTime(this._recElapsed())}],
+        };
+    }
+
+    _recordingSection() {
+        const box = hbox(10);
+        box.add_child(this._recDot(12));
+        const text = vbox(0, {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        text.add_child(label('Screen Recording', 'di-title'));
+        const t = label(fmtTime(this._recElapsed()), 'di-sub di-red');
+        text.add_child(t);
+        box.add_child(text);
+        const stop = hbox(6, {y_align: Clutter.ActorAlign.CENTER});
+        stop.add_child(icon({icon_name: 'media-playback-stop-symbolic'}, 12));
+        stop.add_child(label('Stop', 'di-label'));
+        box.add_child(this._button(stop, 'di-chip di-chip-red', () => this._stopRecording()));
+        return {actor: box, height: 40, live: [{label: t, text: () => fmtTime(this._recElapsed())}]};
+    }
+
+    _stopRecording() {
+        this._expanded = false;
+        Main.screenshotUI?.stopScreencast()?.catch?.(e => logError(e, 'Dynamic Island'));
+    }
+
+    // The shell posts screenshots and recordings from its "Screen Capture" source
+    _isCapture(source) {
+        if (!source)
+            return false;
+        let name = '';
+        try {
+            name = source.iconName ?? source.icon?.to_string?.() ?? '';
+        } catch (e) {
+            name = '';
+        }
+        return String(name).includes('screenshooter');
+    }
+
+    _onCaptureNotification(n) {
+        const open = () => {
+            try {
+                n.activate();
+            } catch (e) {
+                logError(e, 'Dynamic Island');
+            }
+        };
+        if (n.gicon instanceof St.ImageContent) {
+            this._showEvent(() => {
+                let ratio = 16 / 9;
+                try {
+                    const [ok, cw, ch] = n.gicon.get_preferred_size();
+                    if (ok && cw > 0 && ch > 0)
+                        ratio = cw / ch;
+                } catch (e) {
+                    // keep 16:9
+                }
+                const th = 40;
+                const tw = Math.round(Math.min(72, Math.max(26, th * ratio)));
+                const thumb = new St.Widget({
+                    style_class: 'di-shot',
+                    width: tw,
+                    height: th,
+                    content: n.gicon,
+                    content_gravity: Clutter.ContentGravity.RESIZE_ASPECT,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                const box = hbox(12, {style_class: 'di-content', y_align: Clutter.ActorAlign.CENTER});
+                box.add_child(thumb);
+                const text = vbox(0, {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+                text.add_child(label(n.title || 'Screenshot', 'di-title'));
+                text.add_child(label(n.body || '', 'di-sub'));
+                box.add_child(text);
+                box.add_child(icon({icon_name: 'object-select-symbolic'}, 16, 'di-green'));
+                return {kind: 'screenshot', actor: box, width: 390, height: 56, radius: 28};
+            }, 4000, open);
+            return;
+        }
+        // Recording saved (has "click to view" text) or failed (no body)
+        const saved = !!n.body;
+        this._showEvent(() => this._eventView({
+            iconName: 'camera-video-symbolic',
+            iconClass: saved ? 'di-green' : 'di-red',
+            title: n.title || 'Screen Recording',
+            detail: '',
+            width: 320,
+        }), 4000, saved ? open : null);
+    }
+
+    // ---------------------------------------------------------------- theme
+    _setupTheme() {
+        this._iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        const update = () => {
+            this._applyTheme();
+            this._render(false);
+        };
+        this._iface.connectObject('changed::color-scheme', update, this);
+        this._settings?.connectObject('changed', update, this);
+        this._applyTheme();
+    }
+
+    _applyTheme() {
+        const style = this._settings?.get_string('style') ?? 'black';
+        const dark = this._iface.get_string('color-scheme') === 'prefer-dark';
+        const pct = this._settings?.get_int('glass-opacity') ?? 65;
+        this._theme = {
+            black: style === 'black',
+            light: style !== 'black' && !dark,
+            opacity: Math.min(100, Math.max(10, pct)) / 100,
+        };
+        for (const a of [this._actor, this._bubble]) {
+            for (const [cls, on] of [['di-light', this._theme.light], ['di-black', this._theme.black]]) {
+                if (on)
+                    a.add_style_class_name(cls);
+                else
+                    a.remove_style_class_name(cls);
+            }
+        }
+    }
+
+    // Background color: see-through glass in the top bar, more solid when open
+    _bg(raised) {
+        const t = this._theme ?? {black: true};
+        if (t.black)
+            return 'rgba(0, 0, 0, 1)';
+        let a = t.opacity;
+        if (raised)
+            a += (1 - a) * 0.6;
+        const rgb = t.light ? '246, 246, 248' : '28, 28, 30';
+        return `rgba(${rgb}, ${a.toFixed(2)})`;
     }
 
     // ------------------------------------------------------------- cleanup
@@ -849,16 +1159,28 @@ class Island {
         this._mpris?.disconnectObject(this);
         this._mpris = null;
         Main.layoutManager.disconnectObject(this);
+        Main.screenshotUI?.disconnectObject(this);
+        this._iface?.disconnectObject(this);
+        this._settings?.disconnectObject(this);
+        this._settings = null;
 
-        this._actor.remove_all_transitions();
-        Main.layoutManager.removeChrome(this._actor);
-        this._actor.destroy();
+        for (const a of [this._bubble, this._actor]) {
+            a.remove_all_transitions();
+            Main.layoutManager.removeChrome(a);
+            a.destroy();
+        }
     }
 }
 
 export default class DynamicIslandExtension extends Extension {
     enable() {
-        this._island = new Island();
+        let settings = null;
+        try {
+            settings = this.getSettings();
+        } catch (e) {
+            logError(e, 'Dynamic Island: settings missing, using defaults');
+        }
+        this._island = new Island(settings);
     }
 
     disable() {
