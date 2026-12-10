@@ -85,11 +85,13 @@ class Window(Adw.ApplicationWindow):
         self.quality = Adw.ComboRow(title="Upscale quality", model=Gtk.StringList.new(
             ["Fast (30 fps)", "Quality (slower)"]), selected=0)
         g.add(self.quality)
+        self.strength = self._slider(g, "AI strength", 0.7)
         self.denoise = self._slider(g, "Denoise", 0.6)
         self.color = self._slider(g, "Low light and colour boost", 0.5)
         self.sharp = self._slider(g, "Sharpen face details", 0.4)
         self.up_sw.bind_property("active", self.quality, "sensitive", 2)
         self.up_sw.bind_property("active", self.denoise, "sensitive", 2)
+        self.up_sw.bind_property("active", self.strength, "sensitive", 2)
         page.add(g)
 
         g = Adw.PreferencesGroup(title="Background")
@@ -119,7 +121,7 @@ class Window(Adw.ApplicationWindow):
                        (self.quality, "notify::selected"), (self.blur, "notify::active-name"),
                        (self.split_sw, "notify::active")):
             w.connect(sig, self.apply)
-        for sc in (self.denoise, self.color, self.sharp):
+        for sc in (self.strength, self.denoise, self.color, self.sharp):
             sc.connect("value-changed", self.apply)
 
         self.connect("close-request", self.on_close)
@@ -169,6 +171,7 @@ class Window(Adw.ApplicationWindow):
         s.upscale = self.up_sw.get_active()
         s.sr_quality = self.quality.get_selected()
         s.denoise = self.denoise.get_value()
+        s.ai_strength = self.strength.get_value()
         s.color = self.color.get_value()
         s.sharpen = self.sharp.get_value()
         s.blur = int(self.blur.get_active_name() or 0)
