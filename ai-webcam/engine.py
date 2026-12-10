@@ -89,7 +89,13 @@ def find_vcam():
 
 # ============================================================ camera controls
 V4L2_CID_EXPOSURE_AUTO_PRIORITY = 0x009A0903
-V4L2_CID_PRIVACY = 0x009A0910          # 1 = camera privacy switch / shutter / Fn key is on
+V4L2_CID_PRIVACY = 0x009A0910
+V4L2_CID_BACKLIGHT_COMPENSATION = 0x0098091C
+V4L2_CID_SHARPNESS = 0x0098091B
+# Camera settings used while the app runs (restored when it stops):
+# full backlight compensation (exposes for the face, not the lamps behind it) and little
+# in-camera sharpening (it draws white outlines; the GPU sharpens more cleanly).
+CAMERA_TUNING = {V4L2_CID_BACKLIGHT_COMPENSATION: 2, V4L2_CID_SHARPNESS: 1}          # 1 = camera privacy switch / shutter / Fn key is on
 VIDIOC_G_CTRL = 0xC008561B
 VIDIOC_S_CTRL = 0xC008561C             # _IOWR('V', 28, struct v4l2_control {u32 id; s32 value})
 
@@ -154,12 +160,16 @@ class Capture:
         # Many webcams halve their frame rate in dim light (longer exposure). Keep 30 fps:
         # the AI denoise and low-light boost handle the darker, noisier picture better.
         set_control(self.device, V4L2_CID_EXPOSURE_AUTO_PRIORITY, 0)
+        if not hasattr(self, "saved_controls"):
+            self.saved_controls = {cid: get_control(self.device, cid) for cid in CAMERA_TUNING}
+        for cid, value in CAMERA_TUNING.items():
+            set_control(self.device, cid, value)
         cap = cv2.VideoCapture(self.device, cv2.CAP_V4L2)
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
         cap.set(cv2.CAP_PROP_FPS, self.fps)
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 2)       # 1 buffer makes this camera drop every other frame (15 fps)
         return cap
 
     def _run(self):
@@ -189,6 +199,9 @@ class Capture:
                 self.seq += 1
                 self.cond.notify_all()
         cap.release()
+        for cid, value in getattr(self, "saved_controls", {}).items():
+            if value is not None:
+                set_control(self.device, cid, value)
 
     def wait(self, last_seq, timeout=1.0):
         with self.cond:
@@ -461,7 +474,7 @@ class ColorFix:
         y = y + (0.3 * amount) * (y * y * (3 - 2 * y) - y)          # smoothstep blend
         lum = (0.299 * y[:, 0:1] + 0.587 * y[:, 1:2] + 0.114 * y[:, 2:3])
         y = lum + (y - lum) * (1 + 0.25 * amount)
-        y = shadow_lift(y.clamp(0, 1), amount)
+        y = shadow_lift(y.clamp(0, 1), amount * 0.4)       # light touch; portrait_light does the face
         return y.clamp(0, 1).to(x.dtype)
 
 
@@ -590,8 +603,10 @@ class Engine:
         x = self.color(x, s.color)
 
         alpha = None
-        if s.blur:
+        if s.blur or s.color > 0:
             alpha = self.matting(x, 0.4 if h <= 720 else 0.3)
+            if s.color > 0:
+                x = self.portrait_light(x, alpha, s.color)
         else:
             self.matting.reset()
 
@@ -620,7 +635,7 @@ class Engine:
             y = base
         y = sharpen(y, s.sharpen)
 
-        if alpha is not None:
+        if alpha is not None and s.blur:
             a = F.interpolate(alpha, size=(OUT_H, OUT_W), mode="bilinear", align_corners=False)
             sigma = 6 if s.blur == 1 else 14
             bg = F.interpolate(blur(F.interpolate(y, scale_factor=0.25, mode="area"), sigma / 4 * 2),
@@ -629,6 +644,32 @@ class Engine:
         if s.mirror:
             y = y.flip(3)
         return y, orig
+
+    def portrait_light(self, x, alpha, amount):
+        """Expose the person, not the room: the matte from Robust Video Matting says where the
+        person is, and their average brightness is pulled toward a healthy level (smoothly over
+        time). Like 'portrait lighting', it fixes faces in front of bright lamps or windows."""
+        a = alpha.float()
+        lum = (0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3]).float()
+        # brightness of the person's mid-tones (skin), ignoring black clothes and hair
+        mask = a * (lum > 0.06).float()
+        mean = (lum * mask).sum() / mask.sum().clamp(min=1)
+        self.person_mean = mean if getattr(self, "person_mean", None) is None else \
+            self.person_mean * 0.9 + mean * 0.1
+        target = 0.36
+        # stays a GPU tensor (no waiting for the GPU); no person -> mask sum ~0 -> mean ~0 -> but
+        # the matte is ~0 everywhere too, so nothing changes
+        gain = (target / self.person_mean.clamp(min=0.03)).clamp(1.0, 2.6) ** (0.5 + amount)
+        # shrink the matte a little, then soften it: the lift stays inside the person, so the
+        # bright wall right next to the head is never brightened (that made a white outline)
+        inner = -F.max_pool2d(-a, 9, stride=1, padding=4)
+        soft = F.avg_pool2d(F.avg_pool2d(inner, 15, stride=1, padding=7), 15, stride=1, padding=7)
+        darkw = (1 - lum / 0.75).clamp(0, 1)                 # bright pixels stay as they are
+        y = x.float() * (1 + (gain - 1) * soft * darkw)
+        # gentle shoulder so skin highlights do not clip
+        k = 0.85
+        y = torch.where(y > k, k + (1 - k) * torch.tanh((y - k) / (1 - k)), y)
+        return y.clamp(0, 1).to(x.dtype)
 
     def _preview(self, y, orig):
         pw, ph = 960, 540
