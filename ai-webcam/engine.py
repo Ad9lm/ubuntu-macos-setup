@@ -39,6 +39,7 @@ class Settings:
     upscale: bool = True                 # AI super-resolution + denoise
     sr_quality: int = 0                  # 0 = fast (SR on 640x360, ~15 ms TensorRT), 1 = quality (960x540, ~32 ms)
     denoise: float = 0.6                 # 0 keeps grain, 1 strongest clean-up
+    ai_strength: float = 0.7             # how far the AI may change the picture (0..1)
     color: float = 0.5                   # low-light / colour boost 0..1
     sharpen: float = 0.4                 # 0..1
     blur: int = 0                        # 0 off, 1 light, 2 strong
@@ -460,7 +461,34 @@ class ColorFix:
         y = y + (0.3 * amount) * (y * y * (3 - 2 * y) - y)          # smoothstep blend
         lum = (0.299 * y[:, 0:1] + 0.587 * y[:, 1:2] + 0.114 * y[:, 2:3])
         y = lum + (y - lum) * (1 + 0.25 * amount)
+        y = shadow_lift(y.clamp(0, 1), amount)
         return y.clamp(0, 1).to(x.dtype)
+
+
+def shadow_lift(y, amount):
+    """Local tone mapping (like a phone's 'smart HDR'): brightens regions that are dark
+    compared with the target, e.g. a face in front of bright ceiling lights or a window,
+    and leaves bright areas alone. Works on a blurred brightness map, so there are no halos
+    around small details."""
+    if amount <= 0:
+        return y
+    h, w = y.shape[-2:]
+    lum = (0.299 * y[:, 0:1] + 0.587 * y[:, 1:2] + 0.114 * y[:, 2:3])
+    small = F.interpolate(lum, size=(h // 8, w // 8), mode="area")
+    local = F.interpolate(blur(small, 6), size=(h, w), mode="bilinear", align_corners=False).clamp(0.02, 1)
+    target = 0.42
+    gain = (target / local).clamp(1, 1 + 1.8 * amount) ** (0.8 * amount)   # only ever brighten
+    # Only dark pixels are lifted: a bright wall next to a dark face keeps its brightness,
+    # so no glowing outline appears around the head.
+    dark = (1 - lum / 0.7).clamp(0, 1) ** 1.5
+    out = y * (1 + (gain - 1) * dark)
+    # smooth shoulder above 0.8 so lifted skin does not clip and lamps keep their shape
+    k = 0.8
+    over = (out - k).clamp(min=0)
+    out = torch.where(out > k, k + (1 - k) * torch.tanh(over / (1 - k)), out)
+    # pixels that were already near white keep their (neutral) colour
+    white = ((y.min(dim=1, keepdim=True).values - 0.85) / 0.15).clamp(0, 1)
+    return out * (1 - white) + y * white
 
 
 def sharpen(x, amount):
@@ -470,7 +498,7 @@ def sharpen(x, amount):
     detail = x - blur(x, 1.2)
     edge = detail.abs().mean(dim=1, keepdim=True)
     mask = (edge * 25).clamp(0, 1)                                    # flat skin/noise -> ~0
-    return (x + amount * 1.2 * mask * detail.clamp(-0.08, 0.08)).clamp(0, 1)
+    return (x + amount * 1.2 * mask * detail.clamp(-0.035, 0.035)).clamp(0, 1)
 
 
 def to_yuyv(rgb):
@@ -567,6 +595,7 @@ class Engine:
         else:
             self.matting.reset()
 
+        base = F.interpolate(x, size=(OUT_H, OUT_W), mode="bilinear", align_corners=False)
         if s.upscale:
             self.sr.set_denoise(s.denoise)
             sr_in = (640, 360) if s.sr_quality == 0 else (960, 540)
@@ -575,8 +604,20 @@ class Engine:
             y = self.trt.run(ctx, small) if ctx else self.sr(small)              # 4x
             self.stats.backend = "TensorRT FP16" if ctx else "PyTorch FP16"
             y = F.interpolate(y, size=(OUT_H, OUT_W), mode="bilinear", antialias=True, align_corners=False)
+            # Keep the AI close to the real picture: it may clean noise and refine detail, but
+            # large changes (bright outlines on strong edges, painted-looking skin) are capped.
+            limit = 0.03 + 0.07 * s.ai_strength
+            y = base + (y - base).clamp(-limit, limit) * (0.4 + 0.6 * s.ai_strength)
+            if s.sharpen > 0:
+                # Put back the camera's real 720p texture on edges (the AI ran on a smaller copy).
+                # Worked out at 720p and then enlarged: 2.25x fewer pixels than doing it at 1080p.
+                d = x - blur(x, 0.8)
+                edges = ((blur(d.abs().mean(1, keepdim=True), 1.0) - 0.008) * 40).clamp(0, 1)
+                det = F.interpolate(d.clamp(-0.04, 0.04) * edges, size=(OUT_H, OUT_W), mode="bilinear",
+                                    align_corners=False)
+                y = (y + (0.6 + 0.8 * s.sharpen) * det).clamp(0, 1)
         else:
-            y = F.interpolate(x, size=(OUT_H, OUT_W), mode="bilinear", align_corners=False)
+            y = base
         y = sharpen(y, s.sharpen)
 
         if alpha is not None:
