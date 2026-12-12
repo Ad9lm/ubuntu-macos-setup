@@ -108,6 +108,14 @@ gsettings set $KB screen-brightness-cycle-monitor "['XF86MonBrightnessCycle']"
 gsettings set $KB screen-brightness-up "['<Shift>XF86MonBrightnessUp']"
 gsettings set $KB screen-brightness-down "['<Shift>XF86MonBrightnessDown']"
 gsettings set $KB screen-brightness-cycle "['<Shift>XF86MonBrightnessCycle']"
+# Quarter-screen tiling without a number pad: Ctrl+Alt+U / I / J / K
+TA=org.gnome.shell.extensions.tiling-assistant
+if gsettings list-schemas | grep -qx $TA; then
+  gsettings set $TA tile-topleft-quarter "['<Super>KP_7', '<Control><Alt>u']"
+  gsettings set $TA tile-topright-quarter "['<Super>KP_9', '<Control><Alt>i']"
+  gsettings set $TA tile-bottomleft-quarter "['<Super>KP_1', '<Control><Alt>j']"
+  gsettings set $TA tile-bottomright-quarter "['<Super>KP_3', '<Control><Alt>k']"
+fi
 # Every screen gets its own workspaces (like macOS "Displays have separate Spaces")
 gsettings set org.gnome.mutter workspaces-only-on-primary false
 # Ubuntu already ships the tray icon extension; a second copy from extensions.gnome.org clashes with it
