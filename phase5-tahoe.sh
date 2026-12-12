@@ -31,6 +31,28 @@ clone https://github.com/vinceliuice/MacTahoe-icon-theme.git MacTahoe-icon-theme
 mkdir -p "$HOME/.local/share/icons"
 rm -rf "$HOME/.local/share/icons/MacTahoe-cursors"
 cp -r MacTahoe-icon-theme/cursors/dist "$HOME/.local/share/icons/MacTahoe-cursors" && ok "cursors installed" || warn "cursors failed"
+# The dock's "show apps" button is drawn by the shell theme (assets/view-app-grid.svg);
+# use the colorful macOS Tahoe "Apps" icon there (the original is kept as .orig).
+APPS_ICON="$HOME/.local/share/icons/MacTahoe/apps/scalable/view-app-grid.svg"
+if [ -f "$APPS_ICON" ]; then
+  for f in "$HOME"/.themes/MacTahoe-*/gnome-shell/assets/view-app-grid.svg; do
+    [ -f "$f" ] || continue
+    [ -f "$f.orig" ] || cp "$f" "$f.orig"
+    cp "$(readlink -f "$APPS_ICON")" "$f"
+  done
+  ok "Apps icon set for the dock"
+fi
+# The shell theme paints that picture as the button's background, but the dock also draws
+# the icon "view-app-grid-ubuntu-symbolic" (black dots) on top. An empty one leaves just the picture.
+for t in MacTahoe MacTahoe-dark MacTahoe-light; do
+  for d in actions/symbolic actions@2x/symbolic; do
+    [ -d "$HOME/.local/share/icons/$t/$d" ] || continue
+    rm -f "$HOME/.local/share/icons/$t/$d/view-app-grid-ubuntu-symbolic.svg"
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' \
+      > "$HOME/.local/share/icons/$t/$d/view-app-grid-ubuntu-symbolic.svg"
+  done
+  [ -d "$HOME/.local/share/icons/$t" ] && gtk-update-icon-cache -f -q "$HOME/.local/share/icons/$t" 2>/dev/null
+done
 
 echo "== Wallpaper =="
 WP="$HOME/Pictures/Wallpapers"; mkdir -p "$WP"
@@ -48,12 +70,58 @@ for d in "$HOME"/.local/share/gnome-shell/extensions/*/schemas; do [ -d "$d" ] &
 echo "== Dynamic Island (media, volume/brightness, charging, Bluetooth, notifications, timer) =="
 EXT="$HOME/.local/share/gnome-shell/extensions"
 DI=dynamic-island@ubuntu-macos-setup
-rm -rf "$EXT/$DI" && mkdir -p "$EXT/$DI" && cp "$D/extensions/$DI/"{extension.js,metadata.json,stylesheet.css} "$EXT/$DI/"
+rm -rf "$EXT/$DI" && mkdir -p "$EXT/$DI" && cp -r "$D/extensions/$DI/"{extension.js,metadata.json,stylesheet.css,schemas} "$EXT/$DI/"
+glib-compile-schemas "$EXT/$DI/schemas"
 gnome-extensions disable dynamic-music-pill@andbal 2>/dev/null   # older versions of this script used it
 gext -F enable "$DI" >/dev/null 2>&1 && ok "Dynamic Island installed" || warn "Dynamic Island: enable it after logging in"
 # Free the middle of the top bar for the island: the clock moves right, like macOS
 GSETTINGS_SCHEMA_DIR="$EXT/just-perfection-desktop@just-perfection/schemas" \
   gsettings set org.gnome.shell.extensions.just-perfection clock-menu-position 1 2>/dev/null
+
+echo "== Fixes for GNOME 50 =="
+# Logo Menu calls a parent event handler that GNOME 50 removed, which fills the log with errors
+LM="$EXT/logomenu@aryan_k/extension.js"
+if [ -f "$LM" ] && grep -q 'return super.vfunc_event(event);' "$LM"; then
+  sed -i 's/return super\.vfunc_event(event);/return Clutter.EVENT_PROPAGATE; \/\/ GNOME 50: St.Widget has no event vfunc (patched by ubuntu-macos-setup)/' "$LM"
+  ok "Logo Menu patched"
+fi
+# The theme's scalable start-here-symbolic is a © sign; the Apple logo is only the fixed 16 px one,
+# so at display scales other than 100% the top bar showed ©. Use the Apple SVG file directly.
+APPLE_SRC="$HOME/.local/share/icons/MacTahoe-dark/places/16/start-here-symbolic.svg"
+if [ -f "$APPLE_SRC" ]; then
+  mkdir -p "$HOME/.local/share/macos-logo"
+  cp "$APPLE_SRC" "$HOME/.local/share/macos-logo/apple-logo.svg"
+  GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
+    gsettings set org.gnome.shell.extensions.logo-menu custom-icon-path "$HOME/.local/share/macos-logo/apple-logo.svg" 2>/dev/null
+  GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
+    gsettings set org.gnome.shell.extensions.logo-menu use-custom-icon true 2>/dev/null
+  ok "Apple logo fixed for every display scale"
+fi
+# Only one dock: Ubuntu Dock comes back after some updates and then fights Dash to Dock
+# (errors in the log and extra work for the shell)
+gnome-extensions disable ubuntu-dock@ubuntu.com 2>/dev/null || true
+# Brightness keys change only the screen under the mouse; Shift + key changes all screens
+KB=org.gnome.shell.keybindings
+gsettings set $KB screen-brightness-up-monitor "['XF86MonBrightnessUp']"
+gsettings set $KB screen-brightness-down-monitor "['XF86MonBrightnessDown']"
+gsettings set $KB screen-brightness-cycle-monitor "['XF86MonBrightnessCycle']"
+gsettings set $KB screen-brightness-up "['<Shift>XF86MonBrightnessUp']"
+gsettings set $KB screen-brightness-down "['<Shift>XF86MonBrightnessDown']"
+gsettings set $KB screen-brightness-cycle "['<Shift>XF86MonBrightnessCycle']"
+# Quarter-screen tiling without a number pad: Ctrl+Alt+U / I / J / K
+TA=org.gnome.shell.extensions.tiling-assistant
+if gsettings list-schemas | grep -qx $TA; then
+  gsettings set $TA tile-topleft-quarter "['<Super>KP_7', '<Control><Alt>u']"
+  gsettings set $TA tile-topright-quarter "['<Super>KP_9', '<Control><Alt>i']"
+  gsettings set $TA tile-bottomleft-quarter "['<Super>KP_1', '<Control><Alt>j']"
+  gsettings set $TA tile-bottomright-quarter "['<Super>KP_3', '<Control><Alt>k']"
+fi
+# Every screen gets its own workspaces (like macOS "Displays have separate Spaces")
+gsettings set org.gnome.mutter workspaces-only-on-primary false
+# Ubuntu already ships the tray icon extension; a second copy from extensions.gnome.org clashes with it
+if gnome-extensions info ubuntu-appindicators@ubuntu.com >/dev/null 2>&1; then
+  gnome-extensions disable appindicatorsupport@rgcjonas.gmail.com 2>/dev/null
+fi
 
 echo "== Liquid Glass control app =="
 mkdir -p "$HOME/.local/share/liquid-glass"
@@ -70,9 +138,44 @@ Keywords=glass;blur;transparency;dock;theme;
 EOF
 ok "Liquid Glass app added to the app grid"
 
+echo "== Firefox: Chrome-style tabs =="
+# The MacTahoe Firefox theme draws one wide Safari-style tab row under the address bar.
+# Tabs go back on top (Chrome widths, window buttons in the tab row); no search box on new tabs.
+bash "$D/firefox/install.sh" && ok "Firefox tabs set up (restart Firefox to see them)"
+
 echo "== Video player (GNOME Showtime) =="
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 if flatpak install --user -y --noninteractive flathub org.gnome.Showtime; then ok "Showtime installed"; else warn "Showtime install failed"; fi
+
+echo "== Photos app (this project) and camera (Snapshot) =="
+# Our own macOS-style Photos app. For HEIC photos, in-app video and photo details it needs:
+#   sudo apt install libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10
+rm -rf "$HOME/.local/share/macos-photos-app" && mkdir -p "$HOME/.local/share/macos-photos-app"
+cp "$D/photos/photos.py" "$D/photos/library.py" "$HOME/.local/share/macos-photos-app/"
+cat > "$APPS/io.github.ubuntu_macos_setup.Photos.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Photos
+Comment=Your photos and videos, sorted by date
+Exec=python3 $HOME/.local/share/macos-photos-app/photos.py
+Icon=org.gnome.Photos
+Categories=Graphics;Photography;GTK;
+Keywords=pictures;images;videos;library;album;gallery;
+StartupNotify=true
+EOF
+ok "Photos app added to the app grid"
+for pkg in libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10; do
+  dpkg -s "$pkg" >/dev/null 2>&1 || warn "Photos works better with: sudo apt install $pkg"
+done
+if flatpak install --user -y --noninteractive flathub org.gnome.Snapshot; then ok "camera installed"; else warn "camera install failed"; fi
+
+# On hybrid laptops GStreamer picks the NVIDIA decoder, then copies every frame to the
+# Intel GPU that drives the screen: 4K/HDR iPhone videos stutter. Use the Intel decoder.
+NV='nvh264dec:NONE,nvh265dec:NONE,nvav1dec:NONE,nvvp8dec:NONE,nvvp9dec:NONE,nvmpegvideodec:NONE,nvjpegdec:NONE'
+if lspci | grep -qi 'VGA.*Intel'; then
+  for app in org.gnome.Showtime; do flatpak override --user --env=GST_PLUGIN_FEATURE_RANK=$NV $app; done
+  ok "videos decoded on the Intel GPU"
+fi
 
 echo "== Default apps for photos and videos =="
 xdg-mime default org.gnome.Loupe.desktop image/jpeg image/png image/gif image/webp image/bmp image/tiff image/heic image/avif image/svg+xml
@@ -92,9 +195,25 @@ override() {  # override <desktop file name> <Name or -> <Icon>
   echo "$1" >> "$BK/desktop-overrides.txt"
   ok "$1 -> ${2/-/same name}, icon $3"
 }
-override snap-store_snap-store.desktop "App Store" appstore
+# GNOME Software looks much closer to the Mac App Store than the App Center snap
+# (it follows the MacTahoe theme). It needs sudo, so it is only used when present:
+#   sudo apt install gnome-software gnome-software-plugin-snap gnome-software-plugin-flatpak
+if [ -f /usr/share/applications/org.gnome.Software.desktop ]; then
+  override org.gnome.Software.desktop "App Store" org.gnome.Software
+  SS=/var/lib/snapd/desktop/applications/snap-store_snap-store.desktop
+  if [ -f "$SS" ]; then
+    sed '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "$SS" > "$APPS/snap-store_snap-store.desktop"
+    echo snap-store_snap-store.desktop >> "$BK/desktop-overrides.txt"
+    ok "App Center hidden from the app grid"
+  fi
+  gsettings set org.gnome.shell favorite-apps "$(gsettings get org.gnome.shell favorite-apps | sed 's/snap-store_snap-store.desktop/org.gnome.Software.desktop/')"
+else
+  override snap-store_snap-store.desktop "App Store" org.gnome.Software
+  warn "for a Mac-like App Store run: sudo apt install gnome-software gnome-software-plugin-snap gnome-software-plugin-flatpak, then run this script again"
+fi
 override firefox_firefox.desktop "Safari" safari
 override org.gnome.Showtime.desktop - totem
+override org.gnome.Snapshot.desktop "Photo Booth" org.gnome.Snapshot
 
 echo "== Apply the look =="
 s() { gsettings set "$@" || warn "failed: $*"; }

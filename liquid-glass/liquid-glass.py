@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Liquid Glass: one window to control how transparent and glassy GNOME looks.
 
-It only changes settings of the Blur my Shell and Dash to Dock extensions
-(and switches between Dash to Dock and Dash2Dock Animated). Every change is
-applied live and can be undone with the "Normal" preset.
+It only changes settings of the Blur my Shell, Dash to Dock and Dynamic Island
+extensions (and switches between Dash to Dock and Dash2Dock Animated). Every
+change is applied live and can be undone with the "Normal" preset.
 """
 import os
 import subprocess
@@ -20,6 +20,9 @@ EXT_DIR = os.path.expanduser("~/.local/share/gnome-shell/extensions")
 BMS = "blur-my-shell@aunetx"
 DTD = "dash-to-dock@micxgx.gmail.com"
 D2DA = "dash2dock-lite@icedman.github.com"
+ISLAND = "dynamic-island@ubuntu-macos-setup"
+ISLAND_ID = "org.gnome.shell.extensions.dynamic-island"
+ISLAND_STYLES = [("black", "Black (like the MacBook notch)"), ("glass", "Glass (follows light/dark mode)")]
 BMS_ID = "org.gnome.shell.extensions.blur-my-shell"
 
 EFFECTS = [  # (pipeline id, label)
@@ -34,16 +37,20 @@ PANEL_STYLES = ["Transparent", "Light", "Dark", "Contrasted", "Automatic"]
 PRESETS = {
     "Normal": dict(panel=True, panel_fx="pipeline_default", dock=True, dock_fx="pipeline_default",
                    popup=True, popup_fx="pipeline_default", apps=False, apps_opacity=230,
-                   apps_dynamic=True, dock_opacity=0.35, radius=30.0, brightness=0.6, refraction=0.5),
+                   apps_dynamic=True, dock_opacity=0.35, radius=30.0, brightness=0.6, refraction=0.5,
+                   island=65),
     "Frosted": dict(panel=True, panel_fx="pipeline_default", dock=True, dock_fx="pipeline_default",
                     popup=True, popup_fx="pipeline_default", apps=True, apps_opacity=225,
-                    apps_dynamic=True, dock_opacity=0.25, radius=40.0, brightness=0.7, refraction=0.5),
+                    apps_dynamic=True, dock_opacity=0.25, radius=40.0, brightness=0.7, refraction=0.5,
+                    island=58),
     "Liquid Glass": dict(panel=True, panel_fx="pipeline_liquid_glass", dock=True, dock_fx="pipeline_liquid_glass",
                          popup=True, popup_fx="pipeline_liquid_glass", apps=True, apps_opacity=215,
-                         apps_dynamic=True, dock_opacity=0.12, radius=40.0, brightness=0.8, refraction=0.6),
+                         apps_dynamic=True, dock_opacity=0.12, radius=40.0, brightness=0.8, refraction=0.6,
+                         island=48),
     "Maximum": dict(panel=True, panel_fx="pipeline_liquid_glass", dock=True, dock_fx="pipeline_liquid_glass",
                     popup=True, popup_fx="pipeline_liquid_glass", apps=True, apps_opacity=185,
-                    apps_dynamic=False, dock_opacity=0.0, radius=55.0, brightness=0.85, refraction=0.9),
+                    apps_dynamic=False, dock_opacity=0.0, radius=55.0, brightness=0.85, refraction=0.9,
+                    island=36),
 }
 
 
@@ -129,6 +136,7 @@ class Window(Adw.ApplicationWindow):
         self.popup = ext_settings(BMS, BMS_ID + ".popup")
         self.apps = ext_settings(BMS, BMS_ID + ".applications")
         self.dock = ext_settings(DTD, "org.gnome.shell.extensions.dash-to-dock")
+        self.island = ext_settings(ISLAND, ISLAND_ID)
         self.pipes = Pipelines(self.root) if self.root else None
         self._syncing = False
 
@@ -177,6 +185,10 @@ class Window(Adw.ApplicationWindow):
         self.dock_opacity = self.slider(g, "Dock background", "0 = fully clear, 100 = solid", 0, 100, 5,
                                         lambda: self.dock.get_double("background-opacity") * 100 if self.dock else 35,
                                         self.set_dock_opacity)
+        if self.dock:
+            self.slider(g, "Dock size", "Icon size in pixels (macOS default is about 48)", 24, 96, 2,
+                        lambda: self.dock.get_int("dash-max-icon-size"),
+                        lambda v: self.dock.set_int("dash-max-icon-size", int(v) // 2 * 2))
         self.d2da = Adw.SwitchRow(title="Animated dock (macOS icon zoom)",
                                   subtitle="Icons grow under the mouse and bounce. Uses Dash2Dock Animated")
         self.d2da.set_sensitive(os.path.isdir(os.path.join(EXT_DIR, D2DA)))
@@ -219,6 +231,22 @@ class Window(Adw.ApplicationWindow):
                                       lambda: self.pipes.get("pipeline_liquid_glass", "refraction", "strength", 0.5) * 100,
                                       lambda v: self.pipes.set("pipeline_liquid_glass", "refraction", "strength", v / 100))
         page.add(g)
+
+        # Dynamic Island
+        self.island_opacity = None
+        if self.island:
+            g = Adw.PreferencesGroup(title="Dynamic Island",
+                                     description="Glass follows light/dark mode and gets more see-through with the presets above.")
+            ids = [st[0] for st in ISLAND_STYLES]
+            row = Adw.ComboRow(title="Style", model=Gtk.StringList.new([st[1] for st in ISLAND_STYLES]))
+            current = self.island.get_string("style")
+            row.set_selected(ids.index(current) if current in ids else 0)
+            row.connect("notify::selected", lambda r, _p: self.island.set_string("style", ids[r.get_selected()]))
+            g.add(row)
+            self.island_opacity = self.slider(g, "Glass opacity", "Lower = more see-through", 10, 100, 1,
+                                              lambda: self.island.get_int("glass-opacity"),
+                                              lambda v: self.island.set_int("glass-opacity", int(v)))
+            page.add(g)
 
     # --- row builders -----------------------------------------------------
     def switch(self, group, title, subtitle, settings, key):
@@ -288,6 +316,8 @@ class Window(Adw.ApplicationWindow):
         self.radius.set_value(p["radius"])
         self.brightness.set_value(p["brightness"] * 100)
         self.refraction.set_value(p["refraction"] * 100)
+        if self.island_opacity:
+            self.island_opacity.set_value(p["island"])
         self.toast.add_toast(Adw.Toast(title=f"{name} style applied"))
 
 

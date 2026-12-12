@@ -1,0 +1,10 @@
+# Installed by setup.sh into ~/.local/share/ai-webcam/venv (with system site packages for PyGObject/GTK).
+# PyTorch must come from the CUDA 12.8+ index for RTX 50-series (Blackwell, sm_120):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchvision>=0.22
+opencv-python-headless>=4.10
+numpy>=1.26
+# Optional, ~2x faster upscaling (extra index https://pypi.nvidia.com):
+tensorrt-cu12>=10
+onnx>=1.16

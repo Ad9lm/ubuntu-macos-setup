@@ -11,6 +11,7 @@ gnome-extensions enable ubuntu-dock@ubuntu.com 2>/dev/null
 rm -f "$HOME/.config/gtk-4.0/gtk.css" "$HOME/.config/gtk-4.0/gtk-dark.css" "$HOME/.config/gtk-4.0/gtk-Light.css" "$HOME/.config/gtk-4.0/gtk-Dark.css"
 rm -rf "$HOME/.config/gtk-4.0/assets" "$HOME/.config/gtk-4.0/windows-assets"
 command -v flatpak >/dev/null && flatpak override --user --reset
+command -v flatpak >/dev/null && for a in org.gnome.Showtime; do flatpak override --user --reset $a 2>/dev/null; done
 
 # Apple-style app names/icons and the Liquid Glass app
 BK="$HOME/.local/share/macos-setup-backup"
@@ -20,6 +21,8 @@ if [ -f "$BK/desktop-overrides.txt" ]; then
 fi
 rm -f "$HOME/.local/share/applications/io.github.ubuntu_macos_setup.LiquidGlass.desktop"
 rm -rf "$HOME/.local/share/liquid-glass"
+rm -f "$HOME/.local/share/applications/io.github.ubuntu_macos_setup.Photos.desktop"
+rm -rf "$HOME/.local/share/macos-photos-app"   # albums and favorites stay in ~/.local/share/macos-photos
 rm -f "$HOME/.local/share/gnome-background-properties/macos-wallpapers.xml"
 
 # Reset everything the scripts changed to defaults, then re-apply the saved originals on top
@@ -30,6 +33,12 @@ gsettings reset org.gnome.desktop.wm.preferences button-layout
 gsettings reset org.gnome.desktop.wm.preferences titlebar-font
 gsettings reset org.gnome.desktop.background picture-uri
 gsettings reset org.gnome.desktop.background picture-uri-dark
+gsettings reset org.gnome.mutter workspaces-only-on-primary
+for k in screen-brightness-up screen-brightness-down screen-brightness-cycle \
+         screen-brightness-up-monitor screen-brightness-down-monitor screen-brightness-cycle-monitor; do
+  gsettings reset org.gnome.shell.keybindings $k
+done
+gnome-extensions enable ubuntu-dock@ubuntu.com 2>/dev/null || true
 gsettings reset org.gnome.desktop.background picture-options
 dconf reset -f /org/gnome/shell/extensions/blur-my-shell/
 B="$HOME/.config/pre-macos-dconf-backup.ini"

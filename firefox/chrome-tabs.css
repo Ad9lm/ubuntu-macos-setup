@@ -1,0 +1,77 @@
+/* Chrome-style tabs for the MacTahoe Firefox theme (ubuntu-macos-setup).
+ * The theme puts one wide Safari-style tab row under the address bar. This moves the tabs
+ * back to the top row, gives each tab a fixed width that shrinks as more tabs open,
+ * and lines the title up on the left, like Google Chrome. */
+
+/* Tabs on the top row, above the address bar */
+#navigator-toolbox #titlebar,
+#navigator-toolbox #TabsToolbar {
+	order: -1 !important;
+	-moz-box-ordinal-group: 0 !important;
+}
+#TabsToolbar {
+	margin-top: 4px !important;
+	margin-bottom: 2px !important;
+}
+
+/* Fixed width tabs that shrink when there are many */
+#TabsToolbar .tabbrowser-tab:not([pinned]) {
+	min-width: 72px !important;
+	max-width: 240px !important;
+	flex: 1 1 240px !important;
+}
+#TabsToolbar .tabbrowser-tab:not([pinned]):not([fadein]) {
+	max-width: 0.1px !important;
+	min-width: 0 !important;
+}
+
+/* Icon and title on the left, close button on the right */
+#TabsToolbar .tab-content {
+	justify-content: flex-start !important;
+	min-width: 0 !important;
+}
+#TabsToolbar .tab-label-container {
+	max-width: none !important;
+	flex: 1 1 auto !important;
+	min-width: 0 !important;
+}
+#TabsToolbar .tab-close-button {
+	margin-left: auto !important;
+}
+
+/* Window buttons (red, yellow, green) in the tab row, like Chrome on a Mac.
+ * Their colours come from chrome-tabs-buttons.css, made from the theme by install.sh. */
+:root:not([inFullscreen]) #nav-bar > .titlebar-buttonbox-container {
+	display: none !important;
+}
+:root:not([inFullscreen]) #nav-bar {
+	padding-left: 6px !important;
+	padding-right: 6px !important;
+}
+:root:not([inFullscreen]) #TabsToolbar > .titlebar-buttonbox-container {
+	display: flex !important;
+	order: -1 !important;
+	align-items: center !important;
+	padding: 0 10px 0 12px !important;
+	-moz-window-dragging: drag;
+}
+#TabsToolbar .titlebar-buttonbox {
+	appearance: none !important;
+}
+#TabsToolbar .titlebar-button {
+	appearance: none !important;
+	border: none !important;
+	border-radius: 100px !important;
+	height: 16px !important;
+	width: 16px !important;
+	min-height: 16px !important;
+	margin: 0 4px !important;
+	padding: 2px 0 !important;
+}
+#TabsToolbar .titlebar-button .toolbarbutton-icon {
+	opacity: 0 !important;
+	appearance: none !important;
+}
+:root[inFullscreen] #TabsToolbar > .titlebar-buttonbox-container {
+	display: none !important;
+}
