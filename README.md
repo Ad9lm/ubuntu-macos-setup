@@ -92,3 +92,7 @@ The Liquid Glass presets use the Liquid Glass, Vapor Glass and frosted effects b
 - [gnome-extensions-cli (`gext`)](https://github.com/essembeh/gnome-extensions-cli) by essembeh, used to install the extensions
 
 macOS is a trademark of Apple Inc. This project is not affiliated with or endorsed by Apple.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Themes, icons, wallpapers and AI models downloaded by the scripts keep their own licenses.
