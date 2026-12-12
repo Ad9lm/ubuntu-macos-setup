@@ -33,6 +33,12 @@ gsettings reset org.gnome.desktop.wm.preferences button-layout
 gsettings reset org.gnome.desktop.wm.preferences titlebar-font
 gsettings reset org.gnome.desktop.background picture-uri
 gsettings reset org.gnome.desktop.background picture-uri-dark
+gsettings reset org.gnome.mutter workspaces-only-on-primary
+for k in screen-brightness-up screen-brightness-down screen-brightness-cycle \
+         screen-brightness-up-monitor screen-brightness-down-monitor screen-brightness-cycle-monitor; do
+  gsettings reset org.gnome.shell.keybindings $k
+done
+gnome-extensions enable ubuntu-dock@ubuntu.com 2>/dev/null || true
 gsettings reset org.gnome.desktop.background picture-options
 dconf reset -f /org/gnome/shell/extensions/blur-my-shell/
 B="$HOME/.config/pre-macos-dconf-backup.ini"
