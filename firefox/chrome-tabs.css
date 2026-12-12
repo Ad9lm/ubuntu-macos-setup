@@ -1,0 +1,40 @@
+/* Chrome-style tabs for the MacTahoe Firefox theme (ubuntu-macos-setup).
+ * The theme puts one wide Safari-style tab row under the address bar. This moves the tabs
+ * back to the top row, gives each tab a fixed width that shrinks as more tabs open,
+ * and lines the title up on the left, like Google Chrome. */
+
+/* Tabs on the top row, above the address bar */
+#navigator-toolbox #titlebar,
+#navigator-toolbox #TabsToolbar {
+	order: -1 !important;
+	-moz-box-ordinal-group: 0 !important;
+}
+#TabsToolbar {
+	margin-top: 4px !important;
+	margin-bottom: 2px !important;
+}
+
+/* Fixed width tabs that shrink when there are many */
+#TabsToolbar .tabbrowser-tab:not([pinned]) {
+	min-width: 72px !important;
+	max-width: 240px !important;
+	flex: 1 1 240px !important;
+}
+#TabsToolbar .tabbrowser-tab:not([pinned]):not([fadein]) {
+	max-width: 0.1px !important;
+	min-width: 0 !important;
+}
+
+/* Icon and title on the left, close button on the right */
+#TabsToolbar .tab-content {
+	justify-content: flex-start !important;
+	min-width: 0 !important;
+}
+#TabsToolbar .tab-label-container {
+	max-width: none !important;
+	flex: 1 1 auto !important;
+	min-width: 0 !important;
+}
+#TabsToolbar .tab-close-button {
+	margin-left: auto !important;
+}
