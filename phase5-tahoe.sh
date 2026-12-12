@@ -97,6 +97,17 @@ if [ -f "$APPLE_SRC" ]; then
     gsettings set org.gnome.shell.extensions.logo-menu use-custom-icon true 2>/dev/null
   ok "Apple logo fixed for every display scale"
 fi
+# Only one dock: Ubuntu Dock comes back after some updates and then fights Dash to Dock
+# (errors in the log and extra work for the shell)
+gnome-extensions disable ubuntu-dock@ubuntu.com 2>/dev/null || true
+# Brightness keys change only the screen under the mouse; Shift + key changes all screens
+KB=org.gnome.shell.keybindings
+gsettings set $KB screen-brightness-up-monitor "['XF86MonBrightnessUp']"
+gsettings set $KB screen-brightness-down-monitor "['XF86MonBrightnessDown']"
+gsettings set $KB screen-brightness-cycle-monitor "['XF86MonBrightnessCycle']"
+gsettings set $KB screen-brightness-up "['<Shift>XF86MonBrightnessUp']"
+gsettings set $KB screen-brightness-down "['<Shift>XF86MonBrightnessDown']"
+gsettings set $KB screen-brightness-cycle "['<Shift>XF86MonBrightnessCycle']"
 # Every screen gets its own workspaces (like macOS "Displays have separate Spaces")
 gsettings set org.gnome.mutter workspaces-only-on-primary false
 # Ubuntu already ships the tray icon extension; a second copy from extensions.gnome.org clashes with it
