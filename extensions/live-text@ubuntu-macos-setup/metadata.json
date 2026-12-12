@@ -1,0 +1,7 @@
+{
+  "uuid": "live-text@ubuntu-macos-setup",
+  "name": "Live Text",
+  "description": "Adds a Text button to the screenshot tool, next to photo and video: select an area and the text in it (English and Arabic) is copied to the clipboard.",
+  "shell-version": ["48", "49", "50"],
+  "url": "https://github.com/Ad9lm/ubuntu-macos-setup"
+}
