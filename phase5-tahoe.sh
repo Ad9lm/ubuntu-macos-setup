@@ -85,6 +85,18 @@ if [ -f "$LM" ] && grep -q 'return super.vfunc_event(event);' "$LM"; then
   sed -i 's/return super\.vfunc_event(event);/return Clutter.EVENT_PROPAGATE; \/\/ GNOME 50: St.Widget has no event vfunc (patched by ubuntu-macos-setup)/' "$LM"
   ok "Logo Menu patched"
 fi
+# The theme's scalable start-here-symbolic is a © sign; the Apple logo is only the fixed 16 px one,
+# so at display scales other than 100% the top bar showed ©. Use the Apple SVG file directly.
+APPLE_SRC="$HOME/.local/share/icons/MacTahoe-dark/places/16/start-here-symbolic.svg"
+if [ -f "$APPLE_SRC" ]; then
+  mkdir -p "$HOME/.local/share/macos-logo"
+  cp "$APPLE_SRC" "$HOME/.local/share/macos-logo/apple-logo.svg"
+  GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
+    gsettings set org.gnome.shell.extensions.logo-menu custom-icon-path "$HOME/.local/share/macos-logo/apple-logo.svg" 2>/dev/null
+  GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
+    gsettings set org.gnome.shell.extensions.logo-menu use-custom-icon true 2>/dev/null
+  ok "Apple logo fixed for every display scale"
+fi
 # Ubuntu already ships the tray icon extension; a second copy from extensions.gnome.org clashes with it
 if gnome-extensions info ubuntu-appindicators@ubuntu.com >/dev/null 2>&1; then
   gnome-extensions disable appindicatorsupport@rgcjonas.gmail.com 2>/dev/null
