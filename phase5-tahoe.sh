@@ -97,6 +97,8 @@ if [ -f "$APPLE_SRC" ]; then
     gsettings set org.gnome.shell.extensions.logo-menu use-custom-icon true 2>/dev/null
   ok "Apple logo fixed for every display scale"
 fi
+# Every screen gets its own workspaces (like macOS "Displays have separate Spaces")
+gsettings set org.gnome.mutter workspaces-only-on-primary false
 # Ubuntu already ships the tray icon extension; a second copy from extensions.gnome.org clashes with it
 if gnome-extensions info ubuntu-appindicators@ubuntu.com >/dev/null 2>&1; then
   gnome-extensions disable appindicatorsupport@rgcjonas.gmail.com 2>/dev/null
