@@ -3,7 +3,10 @@
 
 1. Monitor changes: the dock is rebuilt while its animation loop is still running, which threw
    "this.dash is null" every frame; the dock froze and disappeared. The loop now stops cleanly.
-2. Launchpad button: uses the macOS Launchpad icon from ~/.local/share/macos-logo/launchpad.svg
+2. After waking from sleep (or a monitor change) the rebuilt dock starts transparent and fades in
+   only while the animation runs; when the screen is not ready yet the fade stopped early and the
+   dock stayed invisible but still took clicks. It is now shown when the animation ends.
+3. Launchpad button: uses the macOS Launchpad icon from ~/.local/share/macos-logo/launchpad.svg
    (copied from the MacTahoe shell theme by phase5-tahoe.sh) instead of the 9-dot grid.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
@@ -33,6 +36,30 @@ PATCHES = {
          """          this.animate(dt);
           if (!this.dash) break; // ubuntu-macos-setup fix
           this.dash.opacity = 0;"""),
+        ("""    _findIcons() {
+      if (this._icons && !this._dragging) {""",
+         """    _findIcons() {
+      if (!this.dash) return this._icons || []; // ubuntu-macos-setup fix: dock being rebuilt
+      if (this._icons && !this._dragging) {"""),
+        ("""      this.autohider._debounceCheckHide();
+      this._icons = null;
+""",
+         """      this.autohider._debounceCheckHide();
+      this._icons = null;
+      // ubuntu-macos-setup fix: never leave the dock invisible (it still took clicks) when the
+      // fade-in could not finish, e.g. right after waking from sleep; show it and retry once.
+      if (!this._hidden && this.dash && this.opacity < 255) {
+        this.opacity = 255;
+        if (this.renderArea) this.renderArea.opacity = 255;
+        if (!this._macRetry) {
+          this._macRetry = true;
+          this._beginAnimation();
+          this._debounceEndAnimation();
+        }
+      } else {
+        this._macRetry = false;
+      }
+"""),
         ("""          let icon = this.dash._showAppsIcon._icon;
 """,
          """          let icon = this.dash._showAppsIcon._icon;
@@ -51,6 +78,10 @@ PATCHES = {
 """),
     ],
     "animator.js": [
+        ("""    const getTarget = (app_id) => {
+      if (dock._dragging) return [null, null];""",
+         """    const getTarget = (app_id) => {
+      if (dock._dragging || !dock.dash) return [null, null]; // ubuntu-macos-setup fix"""),
         ("""  animate(dt) {
     let dock = this.dock;
 """,
