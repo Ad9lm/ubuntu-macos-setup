@@ -64,8 +64,17 @@ for e in rounded-window-corners@fxgn dash2dock-lite@icedman.github.com; do
   gext -F install "$e" >/dev/null 2>&1 && ok "$e" || warn "$e: no build for this GNOME version"
 done
 gext -F enable rounded-window-corners@fxgn >/dev/null 2>&1
-gext -F disable dash2dock-lite@icedman.github.com >/dev/null 2>&1   # off by default; it replaces Dash to Dock
 for d in "$HOME"/.local/share/gnome-shell/extensions/*/schemas; do [ -d "$d" ] && glib-compile-schemas "$d" 2>/dev/null; done
+# macOS dock: icons magnify in a wave under the pointer and bounce when an app opens.
+# Dash2Dock Animated replaces Dash to Dock; switch back any time in the Liquid Glass app.
+D2D="$HOME/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com"
+if [ -d "$D2D/schemas" ]; then
+  d2d() { gsettings --schemadir "$D2D/schemas" set org.gnome.shell.extensions.dash2dock-lite "$@"; }
+  d2d animate-icons true; d2d animation-magnify 0.55; d2d animation-spread 0.6; d2d animation-rise 0.2
+  d2d open-app-animation true; d2d animation-bounce-height 0.75; d2d blur-background true
+  gext -F disable dash-to-dock@micxgx.gmail.com >/dev/null 2>&1
+  gext -F enable dash2dock-lite@icedman.github.com >/dev/null 2>&1 && ok "animated macOS dock (magnify + bounce)"
+fi
 
 echo "== Dynamic Island (media, volume/brightness, charging, Bluetooth, notifications, timer) =="
 EXT="$HOME/.local/share/gnome-shell/extensions"
