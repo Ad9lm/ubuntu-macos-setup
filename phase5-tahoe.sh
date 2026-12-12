@@ -121,14 +121,8 @@ ok "Liquid Glass app added to the app grid"
 
 echo "== Firefox: Chrome-style tabs =="
 # The MacTahoe Firefox theme draws one wide Safari-style tab row under the address bar.
-# Put the tabs back on top with Chrome-like widths that shrink as more tabs open.
-for T in "$HOME/snap/firefox/common/.mozilla/firefox/firefox-themes" "$HOME/.mozilla/firefox/firefox-themes"; do
-  [ -f "$T/customChrome.css" ] || continue
-  cp "$D/firefox/chrome-tabs.css" "$T/chrome-tabs.css"
-  grep -q 'chrome-tabs.css' "$T/customChrome.css" || \
-    sed -i '1i @import "chrome-tabs.css"; /* Chrome-style tabs (ubuntu-macos-setup) */' "$T/customChrome.css"
-  ok "Chrome-style tabs set up (restart Firefox to see them)"
-done
+# Tabs go back on top (Chrome widths, window buttons in the tab row); no search box on new tabs.
+bash "$D/firefox/install.sh" && ok "Firefox tabs set up (restart Firefox to see them)"
 
 echo "== Video player (GNOME Showtime) =="
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
