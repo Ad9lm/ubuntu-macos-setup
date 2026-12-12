@@ -38,3 +38,40 @@
 #TabsToolbar .tab-close-button {
 	margin-left: auto !important;
 }
+
+/* Window buttons (red, yellow, green) in the tab row, like Chrome on a Mac.
+ * Their colours come from chrome-tabs-buttons.css, made from the theme by install.sh. */
+:root:not([inFullscreen]) #nav-bar > .titlebar-buttonbox-container {
+	display: none !important;
+}
+:root:not([inFullscreen]) #nav-bar {
+	padding-left: 6px !important;
+	padding-right: 6px !important;
+}
+:root:not([inFullscreen]) #TabsToolbar > .titlebar-buttonbox-container {
+	display: flex !important;
+	order: -1 !important;
+	align-items: center !important;
+	padding: 0 10px 0 12px !important;
+	-moz-window-dragging: drag;
+}
+#TabsToolbar .titlebar-buttonbox {
+	appearance: none !important;
+}
+#TabsToolbar .titlebar-button {
+	appearance: none !important;
+	border: none !important;
+	border-radius: 100px !important;
+	height: 16px !important;
+	width: 16px !important;
+	min-height: 16px !important;
+	margin: 0 4px !important;
+	padding: 2px 0 !important;
+}
+#TabsToolbar .titlebar-button .toolbarbutton-icon {
+	opacity: 0 !important;
+	appearance: none !important;
+}
+:root[inFullscreen] #TabsToolbar > .titlebar-buttonbox-container {
+	display: none !important;
+}
