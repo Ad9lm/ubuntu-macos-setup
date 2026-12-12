@@ -86,3 +86,5 @@
 .di-island .di-orange { color: #ff9f0a; }
 .di-island .di-purple { color: #bf5af2; }
 .di-island .di-blue { color: #0a84ff; }
+.di-open { border-radius: 14px; padding: 2px; }
+.di-open:hover { background-color: rgba(255, 255, 255, 0.08); }

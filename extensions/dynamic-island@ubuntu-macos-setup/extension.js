@@ -436,6 +436,31 @@ class Island {
         };
     }
 
+    // Bring the window that is playing to the front (on its workspace), then ask the
+    // player to show the media itself: Firefox and Chrome switch to the playing tab.
+    _openPlayer(player) {
+        const title = (player.trackTitle ?? '').trim().toLowerCase();
+        const matches = w => title.length > 0 && (w.get_title() ?? '').toLowerCase().includes(title);
+        let windows = player.app?.get_windows() ?? [];
+        let win = windows.find(matches) ?? null;
+        if (!win) {
+            const all = global.get_window_actors().map(a => a.meta_window)
+                .filter(w => !w.skip_taskbar);
+            win = all.find(matches) ?? windows[0] ?? null;
+        }
+        if (win)
+            Main.activateWindow(win);
+        // The player's own Raise() selects the tab that plays (browsers); its window is
+        // already in front, so focus-stealing prevention does not block it
+        const proxy = player._mprisProxy;
+        if (proxy?.CanRaise)
+            proxy.RaiseAsync().catch(e => console.debug(`Dynamic Island: raise failed: ${e.message}`));
+        else if (!win)
+            player.raise();
+        this._expanded = false;
+        this._render();
+    }
+
     _buildTimerCompact() {
         const t = label(fmtTime(this._timerRemaining()), 'di-label di-orange');
         return {
@@ -449,15 +474,19 @@ class Island {
     _mediaSection(player) {
         const box = vbox(10);
         const top = hbox(12);
+        // Artwork and title together are one button: it opens what is playing
         const art = this._art(player, 56, 'di-art');
-        const artBtn = this._button(art, '', () => player.raise());
-        top.add_child(artBtn);
         const text = vbox(2, {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         text.add_child(label(player.trackTitle, 'di-title'));
         text.add_child(label((player.trackArtists ?? []).join(', '), 'di-sub'));
         if (player.app)
             text.add_child(label(player.app.get_name(), 'di-sub'));
-        top.add_child(text);
+        const info = hbox(12, {x_expand: true});
+        info.add_child(art);
+        info.add_child(text);
+        const openBtn = this._button(info, 'di-open', () => this._openPlayer(player));
+        openBtn.x_expand = true;
+        top.add_child(openBtn);
         const playing = player.status === 'Playing';
         const bars = this._bars(playing);
         top.add_child(bars.box);
