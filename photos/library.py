@@ -57,7 +57,7 @@ SKIP_DIRS = {"$recycle.bin", "system volume information", "windows", "program fi
 # (not game files, program data or work projects). Any folder name containing one
 # of these words counts, for example DCIM, 01_Media, iPhone Photos, WhatsApp Images.
 MEDIA_WORDS = ("dcim", "camera", "photo", "picture", "image", "video", "movie", "media", "screenshot",
-               "whatsapp", "telegram", "snapchat", "instagram", "iphone", "صور", "فيديو")
+               "whatsapp", "telegram", "snapchat", "instagram", "iphone", "\u0635\u0648\u0631", "\u0641\u064a\u062f\u064a\u0648")
 # metadata is read again once a better reader (GExiv2) becomes available
 META_LEVEL = 2 if GExiv2 is not None else 1
 MIN_SIZE = 8 * 1024          # skip icons and tiny web images
@@ -167,7 +167,7 @@ def _sane(ts):
     return ts if ts and 631152000 <= ts <= time.time() + 86400 else None
 
 
-ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+ARABIC_DIGITS = str.maketrans("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9", "01234567890123456789")
 
 
 def _name_ts(name):
@@ -249,7 +249,7 @@ def _photo_meta(path, ext):
         except Exception:
             pass
     name = os.path.basename(path).lower()
-    if any(s in name for s in ("screenshot", "screen shot", "screen_shot", "لقطة")) or \
+    if any(s in name for s in ("screenshot", "screen shot", "screen_shot", "\u0644\u0642\u0637\u0629")) or \
             (ext == "png" and not info.get("camera") and name.startswith("img_")):
         info["screenshot"] = 1
     return info

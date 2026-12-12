@@ -160,7 +160,7 @@ Comment=Your photos and videos, sorted by date
 Exec=python3 $HOME/.local/share/macos-photos-app/photos.py
 Icon=org.gnome.Photos
 Categories=Graphics;Photography;GTK;
-Keywords=pictures;images;videos;library;album;gallery;صور;
+Keywords=pictures;images;videos;library;album;gallery;
 StartupNotify=true
 EOF
 ok "Photos app added to the app grid"

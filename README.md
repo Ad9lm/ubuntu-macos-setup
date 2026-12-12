@@ -2,7 +2,7 @@
 
 Scripts that update an Ubuntu 26.04 LTS laptop (GNOME 50, Wayland, NVIDIA hybrid graphics) and give it a macOS look: first Sequoia/Sonoma (WhiteSur), then macOS Tahoe with Liquid Glass controls (MacTahoe).
 
-سكربتات لتحديث Ubuntu 26.04 وتثبيت التعريفات والأدوات، ثم تحويل واجهة GNOME إلى شكل macOS، مع سكربت للتراجع.
+Scripts that update Ubuntu 26.04, install drivers and tools, then give GNOME a macOS look, with a script to undo it.
 
 ## Scripts
 
@@ -54,11 +54,11 @@ If an extension ever breaks the desktop, switch to a text console (Ctrl+Alt+F3),
 gsettings set org.gnome.shell disable-user-extensions true
 ```
 
-## Credits / شكر وتقدير
+## Credits
 
 This repository contains only setup scripts. It does not copy or redistribute anyone else's code: the scripts download each project below from its official source at install time, and every project keeps its own license and copyright. All credit for the themes, fonts and extensions goes to their authors.
 
-هذا المستودع يحتوي على سكربتات التثبيت فقط، ولا ينسخ كود أحد. السكربتات تحمّل كل مشروع من مصدره الرسمي، وكل الفضل لأصحابها.
+This repository only holds install scripts and its own apps; it does not copy anyone else's code. The scripts download each project from its official source, and all credit goes to their authors.
 
 **Themes and wallpaper**, by [vinceliuice](https://github.com/vinceliuice):
 - [WhiteSur-gtk-theme](https://github.com/vinceliuice/WhiteSur-gtk-theme)

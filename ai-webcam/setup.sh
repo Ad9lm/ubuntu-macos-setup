@@ -46,7 +46,7 @@ Icon=org.gnome.Snapshot
 Terminal=false
 Type=Application
 Categories=AudioVideo;Video;
-Keywords=camera;webcam;virtual;zoom;obs;كاميرا;
+Keywords=camera;webcam;virtual;zoom;obs;
 StartupWMClass=io.github.ubuntu_macos_setup.AIWebcam
 DESK
 "$VENV/bin/python" -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'; print('  GPU:', torch.cuda.get_device_name(0))"

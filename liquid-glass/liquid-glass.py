@@ -159,7 +159,7 @@ class Window(Adw.ApplicationWindow):
             return
 
         # Presets
-        g = Adw.PreferencesGroup(title="Style  •  النمط",
+        g = Adw.PreferencesGroup(title="Style",
                                  description="Start from a preset, then fine-tune below. Normal is the default.")
         box = Gtk.Box(spacing=8, homogeneous=True, margin_top=4, margin_bottom=4)
         for name in PRESETS:
@@ -172,21 +172,21 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
 
         # Top bar
-        g = Adw.PreferencesGroup(title="Top bar  •  الشريط العلوي")
+        g = Adw.PreferencesGroup(title="Top bar")
         self.panel_blur = self.switch(g, "Glass top bar", "Blur behind the top bar", self.panel, "blur")
         self.panel_fx = self.effect_row(g, self.panel)
         self.panel_style = self.combo(g, "Bar color", PANEL_STYLES, self.panel, "style-panel")
         page.add(g)
 
         # Dock
-        g = Adw.PreferencesGroup(title="Dock  •  شريط التطبيقات")
+        g = Adw.PreferencesGroup(title="Dock")
         self.dock_blur = self.switch(g, "Glass dock", "Blur behind the dock", self.dash, "blur")
         self.dock_fx = self.effect_row(g, self.dash)
         self.dock_opacity = self.slider(g, "Dock background", "0 = fully clear, 100 = solid", 0, 100, 5,
                                         lambda: self.dock.get_double("background-opacity") * 100 if self.dock else 35,
                                         self.set_dock_opacity)
         if self.dock:
-            self.slider(g, "Dock size  •  حجم الشريط", "Icon size in pixels (macOS default is about 48)", 24, 96, 2,
+            self.slider(g, "Dock size", "Icon size in pixels (macOS default is about 48)", 24, 96, 2,
                         lambda: self.dock.get_int("dash-max-icon-size"),
                         lambda v: self.dock.set_int("dash-max-icon-size", int(v) // 2 * 2))
         self.d2da = Adw.SwitchRow(title="Animated dock (macOS icon zoom)",
@@ -198,14 +198,14 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
 
         # Menus
-        g = Adw.PreferencesGroup(title="Menus & notifications  •  القوائم والإشعارات")
+        g = Adw.PreferencesGroup(title="Menus & notifications")
         self.popup_blur = self.switch(g, "Glass menus", "Menus, notifications, quick settings, dialogs",
                                       self.popup, "blur")
         self.popup_fx = self.effect_row(g, self.popup)
         page.add(g)
 
         # App windows
-        g = Adw.PreferencesGroup(title="App windows  •  نوافذ التطبيقات",
+        g = Adw.PreferencesGroup(title="App windows",
                                  description="Makes app windows (Settings, Files, …) see-through with blur.")
         self.apps_blur = Adw.SwitchRow(title="Glass app windows")
         self.apps_blur.set_active(self.apps.get_boolean("blur") and self.apps.get_boolean("enable-all"))
@@ -219,7 +219,7 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
 
         # Strength
-        g = Adw.PreferencesGroup(title="Glass strength  •  قوة الزجاج")
+        g = Adw.PreferencesGroup(title="Glass strength")
         self.radius = self.slider(g, "Frosted blur", "How strong the blur is", 0, 100, 1,
                                   lambda: self.pipes.get("pipeline_default", "dual_kawase_blur", "unscaled_radius", 30),
                                   lambda v: self.pipes.set("pipeline_default", "dual_kawase_blur", "unscaled_radius", v))
@@ -235,7 +235,7 @@ class Window(Adw.ApplicationWindow):
         # Dynamic Island
         self.island_opacity = None
         if self.island:
-            g = Adw.PreferencesGroup(title="Dynamic Island  •  الجزيرة الديناميكية",
+            g = Adw.PreferencesGroup(title="Dynamic Island",
                                      description="Glass follows light/dark mode and gets more see-through with the presets above.")
             ids = [st[0] for st in ISLAND_STYLES]
             row = Adw.ComboRow(title="Style", model=Gtk.StringList.new([st[1] for st in ISLAND_STYLES]))
