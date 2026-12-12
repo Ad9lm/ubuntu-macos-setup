@@ -72,6 +72,9 @@ FFMPEG = GLib.find_program_in_path("ffmpeg")
 # themselves: they run GNOME's glycin-thumbnailer as a separate process (or Pillow,
 # or the preview inside RAW files), and only the window's main thread loads images.
 GLYCIN_THUMBNAILER = GLib.find_program_in_path("glycin-thumbnailer")
+HEIF_THUMBNAILER = GLib.find_program_in_path("heif-thumbnailer")   # libheif's own tool: 8x faster than glycin
+HEIF_EXT = {"heic", "heif", "avif"}
+PIL_EXT = {"jpg", "jpeg", "png", "webp", "bmp", "gif", "tif", "tiff"}
 VIEW_CACHE = os.path.join(GLib.get_user_cache_dir(), "macos-photos", "view")
 VIEW_SIZE = 2560
 FFPROBE = GLib.find_program_in_path("ffprobe")
@@ -342,6 +345,8 @@ def _pil_resize(src, out, size, orient=None):
     try:
         from PIL import ImageOps
         with PILImage.open(src) as im:
+            if im.format == "JPEG":
+                im.draft("RGB", (size, size))
             im = ImageOps.exif_transpose(im) if orient is None else im
             if orient in (3, 6, 8):
                 im = im.transpose({3: PILImage.Transpose.ROTATE_180, 6: PILImage.Transpose.ROTATE_270,
@@ -369,9 +374,42 @@ def _glycin_jpeg(path, out, size):
             pass
 
 
-def _photo_image(path, ext, out, size):
+def _heif_thumb(path, out, size):
+    """HEIC/HEIF/AVIF with libheif. iPhone photos carry a small preview (about 320 px) that
+    is used when it is big enough for a grid cell; otherwise the full image is rendered."""
+    if not HEIF_THUMBNAILER:
+        return False
+    png = out + ".png"
+    try:
+        for args in ([], ["-p"]):
+            try:
+                subprocess.run([HEIF_THUMBNAILER, *args, "-s", str(size), path, png],
+                               capture_output=True, timeout=60, check=False)
+            except (subprocess.TimeoutExpired, OSError):
+                return False
+            if os.path.exists(png) and os.path.getsize(png) > 0:
+                if args or size > THUMB_FILE:
+                    return _pil_resize(png, out, size)
+                with PILImage.open(png) as im:
+                    big_enough = max(im.size) >= 300
+                if big_enough:
+                    return _pil_resize(png, out, size)
+        return False
+    finally:
+        try:
+            os.remove(png)
+        except OSError:
+            pass
+
+
+def _photo_image(path, ext, out, size, thumb=False):
     if ext in RAW_EXT:
         return _raw_preview(path, out, size) or _glycin_jpeg(path, out, size)
+    if ext in HEIF_EXT:
+        return (thumb and _heif_thumb(path, out, size)) or _glycin_jpeg(path, out, size)
+    if ext in PIL_EXT:
+        # Pillow decodes JPEG at 1/2..1/8 size directly (about 10 ms a photo)
+        return _pil_resize(path, out, size) or _glycin_jpeg(path, out, size)
     return _glycin_jpeg(path, out, size) or _pil_resize(path, out, size)
 
 
@@ -428,7 +466,7 @@ def make_thumb(path, kind, mtime):
     if os.path.exists(out):
         return out
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    tmp = out + ".tmp"
+    tmp = f"{out}.{threading.get_native_id()}.tmp"     # a background thread may make the same one
     ext = path.rsplit(".", 1)[-1].lower()
     try:
         if kind == "video":
@@ -442,7 +480,7 @@ def make_thumb(path, kind, mtime):
                 if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                     break
         else:
-            _photo_image(path, ext, tmp, THUMB_FILE)
+            _photo_image(path, ext, tmp, THUMB_FILE, thumb=True)
         if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
             os.replace(tmp, out)
             return out
@@ -477,15 +515,23 @@ def decode(path, max_size=None):
 class Thumbnailer:
     """Makes thumbnails on worker threads and calls back on the main thread.
 
-    Newest request first: when you scroll, what is on screen now is made before
-    what scrolled away (and wanted() lets those be skipped entirely)."""
+    Cells on screen come first, newest request first (what scrolled away can be skipped
+    through wanted()). When nothing is on screen to do, low-priority background threads
+    make the rest of the library's thumbnails, newest photos first, so scrolling later
+    finds them ready."""
 
-    def __init__(self, workers=4):
-        self.queue = collections.deque()
+    def __init__(self, workers=None, background=3):
+        cores = os.cpu_count() or 4
+        workers = workers or max(2, min(8, cores // 3))
+        self.queue = collections.deque()        # (item_id, path, kind, mtime, callback, wanted)
         self.pending = set()
+        self.later = collections.deque()        # background: (item_id, path, kind, mtime)
+        self.later_ids = set()
         self.cond = threading.Condition()
         for _ in range(workers):
             threading.Thread(target=self._worker, daemon=True).start()
+        for _ in range(background):
+            threading.Thread(target=self._background, daemon=True).start()
 
     def request(self, item_id, path, kind, mtime, callback, wanted=None):
         """wanted(item_id) is asked again when the job starts: cells scrolled away are skipped."""
@@ -500,7 +546,19 @@ class Thumbnailer:
                 return
             self.pending.add(item_id)
             self.queue.append((item_id, path, kind, mtime, callback, wanted))
-            self.cond.notify()
+            self.cond.notify_all()
+
+    def prefill(self, jobs):
+        """jobs: (item_id, path, kind, mtime), most wanted first. Thumbnails already made are skipped."""
+        with self.cond:
+            self.later.clear()
+            self.later_ids.clear()
+            for job in jobs:
+                if not os.path.exists(thumb_path(job[1], job[3])):
+                    self.later.append(job)
+                    self.later_ids.add(job[0])
+            self.cond.notify_all()
+        return len(self.later)
 
     def _worker(self):
         while True:
@@ -511,11 +569,32 @@ class Thumbnailer:
             try:
                 skip = wanted is not None and not wanted(item_id)
                 result = None if skip else decode(make_thumb(path, kind, mtime), THUMB_FILE)
+            except Exception:
+                result = None
+                skip = False
             finally:
                 with self.cond:
                     self.pending.discard(item_id)
             if not skip:
                 GLib.idle_add(callback, item_id, result)
+
+    def _background(self):
+        try:     # this thread (and the decoders it starts) yields the CPU to everything else
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
+        except (OSError, AttributeError):
+            pass
+        while True:
+            with self.cond:
+                while not self.later or self.queue:
+                    self.cond.wait(timeout=0.5)
+                item_id, path, kind, mtime = self.later.popleft()
+                self.later_ids.discard(item_id)
+                if item_id in self.pending:
+                    continue
+            try:
+                make_thumb(path, kind, mtime)
+            except Exception:
+                pass
 
 
 # ------------------------------------------------------------------ scanning

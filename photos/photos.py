@@ -149,7 +149,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Photos", default_width=1280, default_height=820)
         self.db = lib.connect()
-        self.thumbs = lib.Thumbnailer(workers=4)
+        self.thumbs = lib.Thumbnailer()
         self.textures = {}            # item id -> Gdk.Texture (small LRU)
         self.waiting = {}             # item id -> [Gtk.Picture] waiting for a thumbnail
         self.cell_size = 180
@@ -179,6 +179,7 @@ class Window(Adw.ApplicationWindow):
         self.scanner = lib.Scanner(self.on_scan_progress, self.on_scan_done)
         self.sidebar.select_row(self._sidebar_rows[("smart", "library")])
         GLib.idle_add(self.scanner.start)
+        GLib.timeout_add_seconds(3, lambda: self.prefill_thumbs() and False)
 
     # ================================================================ layout
     def _build_sidebar(self):
@@ -322,7 +323,7 @@ class Window(Adw.ApplicationWindow):
 
         def setup(_f, li):
             pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
-            pic.set_size_request(size - 4, size - 4)
+            pic.set_size_request(size - 6, size - 6)
             ov = Gtk.Overlay(css_classes=["ph-cell"], child=pic)
             heart = Gtk.Image(icon_name="heart-filled-symbolic", pixel_size=14, css_classes=["ph-badge"],
                               halign=Gtk.Align.START, valign=Gtk.Align.END)
@@ -417,6 +418,7 @@ class Window(Adw.ApplicationWindow):
         rows = self.db.execute(f"SELECT * FROM items WHERE {where} ORDER BY {order}", args).fetchall()
         vadj = self.grid_scroll.get_vadjustment()
         pos = vadj.get_value()
+        at_end = self.items.get_n_items() == 0 or self._near_end()
         self.items.splice(0, self.items.get_n_items(), [Item(r) for r in rows])
         photos = sum(1 for r in rows if r["kind"] == "photo")
         videos = len(rows) - photos
@@ -427,16 +429,33 @@ class Window(Adw.ApplicationWindow):
             parts.append(f"{videos:,} Video" + ("s" if videos != 1 else ""))
         self.footer.set_label(", ".join(parts))
         self.update_view()
-        if keep_scroll:
+        if keep_scroll and not at_end:
             GLib.idle_add(lambda: vadj.set_value(pos) and False)
-        elif self.section != ("smart", "deleted"):
+        if (not keep_scroll or at_end) and self.section != ("smart", "deleted"):
             GLib.idle_add(self.scroll_to_end)
 
     def scroll_to_end(self):
+        """Newest photos are at the bottom, like Photos on a Mac: start there. The grid may not
+        know its height yet, so keep the view pinned to the end until it settles."""
         n = self.filtered.get_n_items()
-        if n:
-            self.grid.scroll_to(n - 1, Gtk.ListScrollFlags.NONE, None)
+        if not n:
+            return False
+        self.grid.scroll_to(n - 1, Gtk.ListScrollFlags.NONE, None)
+        self._pin_end = 12            # follow the end for the next ~1 s of layout changes
+        GLib.timeout_add(80, self._keep_at_end)
         return False
+
+    def _keep_at_end(self):
+        if getattr(self, "_pin_end", 0) <= 0:
+            return False
+        self._pin_end -= 1
+        adj = self.grid_scroll.get_vadjustment()
+        adj.set_value(adj.get_upper() - adj.get_page_size())
+        return self._pin_end > 0
+
+    def _near_end(self):
+        adj = self.grid_scroll.get_vadjustment()
+        return adj.get_value() >= adj.get_upper() - adj.get_page_size() - 2 * self.cell_size
 
     def update_view(self):
         n = self.items.get_n_items()
@@ -939,7 +958,15 @@ class Window(Adw.ApplicationWindow):
         self.status.set_label("")
         self.textures.clear()
         self.reload(keep_scroll=self.items.get_n_items() > 0)
+        self.prefill_thumbs()
         return False
+
+    def prefill_thumbs(self):
+        """Make every missing thumbnail in the background, newest first, at low priority."""
+        rows = self.db.execute("SELECT id, path, kind, mtime FROM items WHERE deleted_at IS NULL "
+                               "ORDER BY taken DESC, id DESC").fetchall()
+        jobs = [(r["id"], r["path"], r["kind"], r["mtime"]) for r in rows]
+        threading.Thread(target=self.thumbs.prefill, args=(jobs,), daemon=True).start()
 
     # ================================================================ viewer
     def open_viewer(self, pos):
@@ -1068,10 +1095,17 @@ class Viewer(Adw.NavigationPage):
         pinch.connect("scale-changed", self.on_pinch)
         pinch.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.pic_scroll.add_controller(pinch)
-        dbl = Gtk.GestureClick()
-        dbl.connect("pressed", lambda g, n, x, y: n == 2 and self.toggle_zoom())
-        self.picture.add_controller(dbl)
-        swipe = Gtk.GestureSwipe()
+        # Mouse: double-click zooms in where you click (double-click again to fit),
+        # hold the left button and drag to move a zoomed photo
+        dbl = Gtk.GestureClick(button=1)
+        dbl.connect("pressed", self.on_double_click)
+        self.pic_scroll.add_controller(dbl)
+        drag = Gtk.GestureDrag(button=1)
+        drag.connect("drag-begin", self.on_drag_begin)
+        drag.connect("drag-update", self.on_drag_update)
+        drag.connect("drag-end", lambda *_: self._set_cursor("grab" if self.zoomed else None))
+        self.pic_scroll.add_controller(drag)
+        swipe = Gtk.GestureSwipe(touch_only=True)    # finger swipes only, so a mouse drag pans
         swipe.connect("swipe", lambda g, vx, vy: not self.zoomed and abs(vx) > 600 and abs(vx) > abs(vy) and self.go(-1 if vx > 0 else 1))
         main.add_controller(swipe)
         self.connect("hidden", lambda *_: (self.set_immersive(False), self.stop_video()))
@@ -1090,6 +1124,7 @@ class Viewer(Adw.NavigationPage):
             self.set_immersive(False)
         self.stop_video()
         self.zoomed = False
+        self._set_cursor(None)
         self.rotation = 0
         self.title.set_title(fmt_date(it.taken, with_time=False))
         self.title.set_subtitle(datetime.fromtimestamp(it.taken or 0).strftime("%H:%M"))
@@ -1460,6 +1495,7 @@ class Viewer(Adw.NavigationPage):
             self.picture.set_size_request(-1, -1)
             self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             self.zoomed = False
+            self._set_cursor(None)
         else:
             self.zoom_by(2.0)
 
@@ -1496,6 +1532,7 @@ class Viewer(Adw.NavigationPage):
         self.picture.set_content_fit(Gtk.ContentFit.FILL)
         self.picture.set_size_request(w, h)
         self.zoomed = True
+        self._set_cursor("grab")
 
         self._zoom_target = (max(0, px * rx - cx + max(0, (sw - w) / 2)),
                              max(0, py * ry - cy + max(0, (sh - h) / 2)))
@@ -1515,6 +1552,34 @@ class Viewer(Adw.NavigationPage):
                 done = False
         if done:
             self._zoom_target = None
+
+    def on_double_click(self, gesture, n_press, x, y):
+        if n_press != 2 or self.item.kind != "photo":
+            return
+        if self.zoomed:
+            self.toggle_zoom()
+        else:
+            self.zoom_by(2.5, x, y)
+        self._set_cursor("grab" if self.zoomed else None)
+
+    def on_drag_begin(self, gesture, _x, _y):
+        if not self.zoomed:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        ha, va = self.pic_scroll.get_hadjustment(), self.pic_scroll.get_vadjustment()
+        self._drag_from = (ha.get_value(), va.get_value())
+        self._set_cursor("grabbing")
+
+    def on_drag_update(self, gesture, dx, dy):
+        start = getattr(self, "_drag_from", None)
+        if not self.zoomed or start is None:
+            return
+        self._zoom_target = None
+        self.pic_scroll.get_hadjustment().set_value(start[0] - dx)
+        self.pic_scroll.get_vadjustment().set_value(start[1] - dy)
+
+    def _set_cursor(self, name):
+        self.pic_scroll.set_cursor_from_name(name)
 
     def on_scroll(self, ctl, _dx, dy):
         if ctl.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
