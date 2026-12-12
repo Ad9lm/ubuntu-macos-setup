@@ -136,6 +136,7 @@ class Window(Adw.ApplicationWindow):
         self.popup = ext_settings(BMS, BMS_ID + ".popup")
         self.apps = ext_settings(BMS, BMS_ID + ".applications")
         self.dock = ext_settings(DTD, "org.gnome.shell.extensions.dash-to-dock")
+        self.anim = ext_settings(D2DA, "org.gnome.shell.extensions.dash2dock-lite")
         self.island = ext_settings(ISLAND, ISLAND_ID)
         self.pipes = Pipelines(self.root) if self.root else None
         self._syncing = False
@@ -195,6 +196,19 @@ class Window(Adw.ApplicationWindow):
         self.d2da.set_active(extension_enabled(D2DA))
         self.d2da.connect("notify::active", self.on_dock_style)
         g.add(self.d2da)
+        if self.anim:
+            self.anim_rows = [
+                self.slider(g, "Icon zoom", "How much icons grow in a wave under the mouse", 0, 100, 5,
+                            lambda: self.anim.get_double("animation-magnify") * 100,
+                            lambda v: self.anim.set_double("animation-magnify", v / 100)),
+                self.slider(g, "Wave width", "How many neighbouring icons grow with it", 0, 100, 5,
+                            lambda: self.anim.get_double("animation-spread") * 100,
+                            lambda v: self.anim.set_double("animation-spread", v / 100)),
+                self.switch(g, "Bounce when opening apps", "The icon jumps while the app starts, like macOS",
+                            self.anim, "open-app-animation"),
+            ]
+            for r in self.anim_rows:
+                (r.get_ancestor(Adw.ActionRow) or r).set_visible(self.d2da.get_active())
         page.add(g)
 
         # Menus
@@ -294,6 +308,8 @@ class Window(Adw.ApplicationWindow):
         animated = row.get_active()
         set_extension(D2DA, animated)
         set_extension(DTD, not animated)
+        for r in getattr(self, "anim_rows", []):
+            (r.get_ancestor(Adw.ActionRow) or r).set_visible(animated)
         self.toast.add_toast(Adw.Toast(title="Animated dock on" if animated else "Classic dock on"))
 
     def on_apps_blur(self, row, _pspec):
