@@ -119,6 +119,23 @@ Keywords=glass;blur;transparency;dock;theme;
 EOF
 ok "Liquid Glass app added to the app grid"
 
+echo "== Display Modes app =="
+# Extend / Mirror / one screen only, main screen and position, in one window
+mkdir -p "$HOME/.local/share/display-modes"
+cp "$D/display-modes/display-modes.py" "$HOME/.local/share/display-modes/display-modes.py"
+cat > "$APPS/io.github.ubuntu_macos_setup.DisplayModes.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Display Modes
+Comment=Extend, mirror or use one screen, and pick the main screen
+Exec=python3 $HOME/.local/share/display-modes/display-modes.py
+Icon=preferences-desktop-display
+Categories=Settings;HardwareSettings;
+Keywords=display;monitor;screen;extend;mirror;primary;external;projector;
+StartupNotify=true
+EOF
+ok "Display Modes app added to the app grid"
+
 echo "== Video player (GNOME Showtime) =="
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 if flatpak install --user -y --noninteractive flathub org.gnome.Showtime; then ok "Showtime installed"; else warn "Showtime install failed"; fi
