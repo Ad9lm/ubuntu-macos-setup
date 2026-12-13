@@ -1,7 +1,7 @@
 // Liquid Glass tile for the top-right menu (replaces the separate Liquid Glass app).
 //
 // The tile turns the glass look up (Liquid Glass) or back to Normal; its arrow opens every
-// control: style presets, glass strength and brightness, glass app windows, the animated dock
+// control: one Transparency slider (Tinted to Clear, like iOS 27), style presets, glass app windows, the animated dock
 // (icon zoom, launch bounce), the Dynamic Island style and the iPhone-style Settings look.
 // It only changes settings of Blur my Shell, Dash to Dock, Dash2Dock Animated and Dynamic
 // Island, all applied live, like the app did.
@@ -26,6 +26,8 @@ const IOS_CSS = GLib.build_filenamev([GLib.get_user_config_dir(), 'gtk-4.0', 'io
 const STATE = GLib.build_filenamev([GLib.get_user_config_dir(), 'liquid-glass', 'state.ini']);
 
 const PRESETS = {
+    'Tinted': {fx: 'pipeline_default', apps: false, appsOpacity: 245, appsDynamic: true,
+        dockOpacity: 0.70, radius: 25, brightness: 0.45, refraction: 0.4, island: 85},
     'Normal': {fx: 'pipeline_default', apps: false, appsOpacity: 230, appsDynamic: true,
         dockOpacity: 0.35, radius: 30, brightness: 0.6, refraction: 0.5, island: 65},
     'Frosted': {fx: 'pipeline_default', apps: true, appsOpacity: 225, appsDynamic: true,
@@ -35,6 +37,35 @@ const PRESETS = {
     'Maximum': {fx: 'pipeline_liquid_glass', apps: true, appsOpacity: 185, appsDynamic: false,
         dockOpacity: 0.0, radius: 55, brightness: 0.85, refraction: 0.9, island: 36},
 };
+
+// One Transparency slider like iOS 27 (Settings > Appearance > Liquid Glass): 0 = tinted,
+// the middle = Normal, 1 = clearest. Positions between two presets blend their numbers.
+const STOPS = [[0, 'Tinted'], [0.5, 'Normal'], [0.67, 'Frosted'], [0.83, 'Liquid Glass'], [1, 'Maximum']];
+const BLENDED = ['appsOpacity', 'dockOpacity', 'radius', 'brightness', 'refraction', 'island'];
+
+function blend(pos) {
+    for (let i = 0; i < STOPS.length - 1; i++) {
+        const [lo, a] = STOPS[i], [hi, b] = STOPS[i + 1];
+        if (pos <= hi) {
+            const t = (pos - lo) / (hi - lo);
+            const p = {...(t < 0.5 ? PRESETS[a] : PRESETS[b])};
+            for (const k of BLENDED)
+                p[k] = PRESETS[a][k] + (PRESETS[b][k] - PRESETS[a][k]) * t;
+            return [p, t < 0.5 ? a : b];
+        }
+    }
+    return [{...PRESETS.Maximum}, 'Maximum'];
+}
+
+function sliderPosition(brightness) {
+    for (let i = 0; i < STOPS.length - 1; i++) {
+        const [lo, a] = STOPS[i], [hi, b] = STOPS[i + 1];
+        const ba = PRESETS[a].brightness, bb = PRESETS[b].brightness;
+        if (brightness <= bb)
+            return lo + (hi - lo) * Math.max(0, (brightness - ba) / (bb - ba));
+    }
+    return 1;
+}
 
 function extSettings(uuid, schemaId) {
     const dir = GLib.build_filenamev([EXT_DIR, uuid, 'schemas']);
@@ -163,15 +194,14 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
         this.menu.addMenuItem(styles);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        // strength
-        this._radius = new SliderItem('Glass blur',
-            getPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'unscaled_radius', 30) / 100,
-            v => setPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'unscaled_radius', Math.round(v * 100)));
-        this._brightness = new SliderItem('Glass brightness',
-            (getPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'brightness', 0.6) - 0.2) / 0.8,
-            v => setPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'brightness', 0.2 + v * 0.8));
-        this.menu.addMenuItem(this._radius);
-        this.menu.addMenuItem(this._brightness);
+        // one Transparency slider, like iOS 27
+        this._transparency = new SliderItem('Transparency  (Tinted → Clear)',
+            sliderPosition(getPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'brightness', 0.6)),
+            v => {
+                const [p, nearest] = blend(v);
+                this._apply(p, nearest, false);
+            });
+        this.menu.addMenuItem(this._transparency);
 
         // app windows
         if (this.apps) {
@@ -234,30 +264,35 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
     }
 
     _applyPreset(name) {
-        const p = PRESETS[name];
-        if (!p || !this.root)
+        if (!PRESETS[name] || !this.root)
             return;
+        this._apply(PRESETS[name], name, true);
+        this._transparency?.setValue(STOPS.find(([, n]) => n === name)?.[0] ?? 0.5);
+    }
+
+    // p: preset numbers; name: preset shown as chosen; switches: also set the on/off choices
+    _apply(p, name, switches) {
         for (const s of [this.panel, this.dash, this.popup].filter(Boolean)) {
             s.set_boolean('blur', true);
             s.set_string('pipeline', p.fx);
         }
         if (this.apps) {
-            this.apps.set_boolean('blur', p.apps);
-            this.apps.set_boolean('enable-all', p.apps);
-            this.apps.set_int('opacity', p.appsOpacity);
-            this.apps.set_boolean('dynamic-opacity', p.appsDynamic);
-            this._appsSwitch?.setToggleState(p.apps);
+            if (switches) {
+                this.apps.set_boolean('blur', p.apps);
+                this.apps.set_boolean('enable-all', p.apps);
+                this.apps.set_boolean('dynamic-opacity', p.appsDynamic);
+                this._appsSwitch?.setToggleState(p.apps);
+            }
+            this.apps.set_int('opacity', Math.round(p.appsOpacity));
         }
         if (this.dock) {
             this.dock.set_string('transparency-mode', 'FIXED');
             this.dock.set_double('background-opacity', p.dockOpacity);
         }
-        setPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'unscaled_radius', p.radius);
+        setPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'unscaled_radius', Math.round(p.radius));
         setPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'brightness', p.brightness);
         setPipelineParam(this.root, 'pipeline_liquid_glass', 'refraction', 'strength', p.refraction);
-        this.island?.set_int('glass-opacity', p.island);
-        this._radius?.setValue(p.radius / 100);
-        this._brightness?.setValue((p.brightness - 0.2) / 0.8);
+        this.island?.set_int('glass-opacity', Math.round(p.island));
         this._preset = name;
         writeState(name);
         this._sync();
