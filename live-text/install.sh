@@ -31,7 +31,7 @@ mkdir -p "$EXT"
 cp "$D/../extensions/live-text@ubuntu-macos-setup/"{metadata.json,extension.js} "$EXT/"
 gnome-extensions enable live-text@ubuntu-macos-setup 2>/dev/null || \
   gsettings set org.gnome.shell enabled-extensions "$(python3 -c "import ast,sys; l=ast.literal_eval(sys.argv[1].replace('@as ','')); l.append('live-text@ubuntu-macos-setup') if 'live-text@ubuntu-macos-setup' not in l else None; print(l)" "$(gsettings get org.gnome.shell enabled-extensions)")"
-echo "  ✓ Text and microphone buttons added to the screenshot tool (show after logging out and in once)"
+echo "  ✓ Text button and video sound added to the screenshot tool, mic chooser kept in the top-right menu (after logging out and in once)"
 
 remove_binding
 cur=$(gsettings get $LIST custom-keybindings)

@@ -4,9 +4,9 @@
 //    read with Tesseract OCR (~/.local/share/live-text/live-text.py --boxes), then you drag over
 //    words like in a document: they are highlighted and copied when you let go. Enter or the
 //    capture button copies the selection (or all text if nothing is selected) and closes.
-// 2. Microphone for screen video: a mic button next to "Show Pointer" while video is chosen.
-//    When on, the recording includes the default input (an external mic once it is plugged in
-//    and chosen in Settings > Sound). GNOME's recorder has no sound on its own.
+// 2. Sound in screen videos: GNOME's recorder has none on its own; videos now include the mic
+//    chosen in the top-right menu or Settings > Sound > Input (mute it there for a silent video).
+// 3. The microphone slider and mic chooser stay in the top-right menu all the time.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -14,12 +14,10 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {Tooltip} from 'resource:///org/gnome/shell/ui/screenshot.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const OCR_SCRIPT = GLib.build_filenamev([GLib.get_home_dir(), '.local/share/live-text/live-text.py']);
-const CONFIG = GLib.build_filenamev([GLib.get_user_config_dir(), 'live-text', 'settings.ini']);
 
 // Same software H.264 encoder GNOME uses, plus the default microphone as AAC, in one MP4.
 const MIC_PIPELINE =
@@ -35,23 +33,6 @@ const SELECTED_STYLE = 'background-color: rgba(10,132,255,0.45); border-radius: 
 const HINT_STYLE = 'margin-top: 48px; padding: 8px 16px; border-radius: 99px; ' +
     'background-color: rgba(30,30,30,0.85); color: white; font-weight: bold;';
 
-function loadMicSetting() {
-    const kf = new GLib.KeyFile();
-    try {
-        kf.load_from_file(CONFIG, GLib.KeyFileFlags.NONE);
-        return kf.get_boolean('recording', 'microphone');
-    } catch (e) {
-        return true;
-    }
-}
-
-function saveMicSetting(on) {
-    const kf = new GLib.KeyFile();
-    kf.set_boolean('recording', 'microphone', on);
-    GLib.mkdir_with_parents(GLib.path_get_dirname(CONFIG), 0o700);
-    kf.save_to_file(CONFIG);
-}
-
 export default class LiveTextExtension extends Extension {
     enable() {
         const ui = Main.screenshotUI;
@@ -63,7 +44,7 @@ export default class LiveTextExtension extends Extension {
         this._connect = (obj, sig, fn) => this._signals.push([obj, obj.connect(sig, fn)]);
 
         this._buildTextMode();
-        this._buildMicButton();
+        this._alwaysShowMicInMenu();
 
         // the capture button, Enter, Space and Ctrl+C all call this method
         this._origCapture = ui._onCaptureButtonClicked;
@@ -304,35 +285,38 @@ export default class LiveTextExtension extends Extension {
 
     // ---------------------------------------------------------------- microphone
 
-    _buildMicButton() {
-        const ui = this._ui;
-        this._micButton = new St.Button({
-            style_class: 'screenshot-ui-show-pointer-button',
-            toggle_mode: true,
-            checked: loadMicSetting(),
-            visible: false,
-        });
-        ui._showPointerButtonContainer.insert_child_at_index(this._micButton, 0);
-        this._micTooltip = new Tooltip(this._micButton, {
-            text: '', style_class: 'screenshot-ui-tooltip', visible: false,
-        });
-        ui.add_child(this._micTooltip);
-
-        const sync = () => {
-            const on = this._micButton.checked;
-            this._micButton.icon_name = on ? 'audio-input-microphone-symbolic' : 'microphone-disabled-symbolic';
-            const src = Volume.getMixerControl().get_default_source();
-            const name = src?.get_description() || src?.get_name() || 'default microphone';
-            this._micTooltip.text = on ? `Record Sound: ${name}` : 'Record Sound: off';
-            this._micButton.visible = ui._castButton.checked;
+    // The microphone slider in the top-right menu (with its arrow to pick the mic) is normally
+    // hidden until an app records. Keep it there all the time, so the mic is chosen in one place
+    // for the whole system (screen videos use the same one); the top-bar mic icon still shows
+    // only while something is recording.
+    _alwaysShowMicInMenu() {
+        const input = Main.panel.statusArea.quickSettings?._volumeInput;
+        const slider = input?._input;
+        if (!slider)
+            return;
+        this._micSlider = slider;
+        this._micIndicator = input._indicator;
+        slider._shouldBeVisible = () => slider._stream != null;
+        const syncIcon = () => {
+            this._micIndicator.visible = slider._stream != null && !!slider._showInput;
         };
-        this._connect(this._micButton, 'notify::checked', () => {
-            saveMicSetting(this._micButton.checked);
-            sync();
-        });
-        this._connect(ui._castButton, 'notify::checked', sync);
-        this._connect(this._micButton, 'notify::hover', sync);
-        sync();
+        this._connect(slider, 'notify::visible', syncIcon);
+        this._connect(slider, 'stream-updated', syncIcon);
+        // an app starting or stopping to record (the slider updates its flag first)
+        for (const sig of ['stream-added', 'stream-removed'])
+            this._connect(slider._control, sig, syncIcon);
+        slider._sync();
+        syncIcon();
+    }
+
+    _restoreMicMenu() {
+        const slider = this._micSlider;
+        if (!slider)
+            return;
+        delete slider._shouldBeVisible;     // back to the class method
+        slider._sync();
+        this._micIndicator.visible = slider.visible;
+        this._micSlider = this._micIndicator = null;
     }
 
     // Adds the microphone to GNOME's recorder by giving it a pipeline; the recorder then names
@@ -347,8 +331,7 @@ export default class LiveTextExtension extends Extension {
         for (const name of ['ScreencastAsync', 'ScreencastAreaAsync', 'StopScreencastAsync'])
             this._saved[name] = [Object.prototype.hasOwnProperty.call(p, name), p[name]];
 
-        const withMic = opts => this._micButton.checked
-            ? {...opts, pipeline: new GLib.Variant('s', MIC_PIPELINE)} : opts;
+        const withMic = opts => ({...opts, pipeline: new GLib.Variant('s', MIC_PIPELINE)});
         const [, cast] = this._saved.ScreencastAsync;
         const [, area] = this._saved.ScreencastAreaAsync;
         const [, stop] = this._saved.StopScreencastAsync;
@@ -394,15 +377,16 @@ export default class LiveTextExtension extends Extension {
         const ui = this._ui;
         delete ui._onCaptureButtonClicked;  // back to the class method
         this._unwrapRecorder();
+        this._restoreMicMenu();
         for (const [obj, id] of this._signals)
             obj.disconnect(id);
         this._signals = [];
         if (this._textButton.checked)
             this._setTextMode(false);
         this._ocrRun++;
-        for (const a of [this._textTooltip, this._textButton, this._micTooltip, this._micButton, this._hint, this._overlay])
+        for (const a of [this._textTooltip, this._textButton, this._hint, this._overlay])
             a?.destroy();
-        this._textTooltip = this._textButton = this._micTooltip = this._micButton = null;
+        this._textTooltip = this._textButton = null;
         this._hint = this._overlay = this._words = this._ui = this._origCapture = null;
     }
 }

@@ -1,7 +1,7 @@
 {
   "uuid": "live-text@ubuntu-macos-setup",
   "name": "Screenshot Tool Extras",
-  "description": "One tool for screenshot, screen video and text: adds a Text button (Live Text) where you drag over words on the frozen screen to highlight and copy them (English and Arabic), and a microphone button so screen videos record sound.",
+  "description": "One tool for screenshot, screen video and text: a Text button (Live Text) where you drag over words on the frozen screen to highlight and copy them (English and Arabic); screen videos record sound from the system microphone; the mic slider and mic chooser stay in the top-right menu.",
   "shell-version": [
     "48",
     "49",
