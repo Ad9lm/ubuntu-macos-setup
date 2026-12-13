@@ -2,7 +2,8 @@
 """Liquid Glass: one window to control how transparent and glassy GNOME looks.
 
 It only changes settings of the Blur my Shell, Dash to Dock and Dynamic Island
-extensions (and switches between Dash to Dock and Dash2Dock Animated). Every
+extensions (and switches between Dash to Dock and Dash2Dock Animated), and turns the
+iPhone Control Center and iPhone-style Settings looks on or off. Every
 change is applied live and can be undone with the "Normal" preset.
 """
 import os
@@ -21,6 +22,9 @@ BMS = "blur-my-shell@aunetx"
 DTD = "dash-to-dock@micxgx.gmail.com"
 D2DA = "dash2dock-lite@icedman.github.com"
 ISLAND = "dynamic-island@ubuntu-macos-setup"
+CONTROL_CENTER = "control-center@ubuntu-macos-setup"
+IOS_SETTINGS = os.path.expanduser("~/.local/share/ios-settings/install.sh")
+IOS_CSS = os.path.expanduser("~/.config/gtk-4.0/ios-style.css")
 ISLAND_ID = "org.gnome.shell.extensions.dynamic-island"
 ISLAND_STYLES = [("black", "Black (like the MacBook notch)"), ("glass", "Glass (follows light/dark mode)")]
 BMS_ID = "org.gnome.shell.extensions.blur-my-shell"
@@ -230,6 +234,25 @@ class Window(Adw.ApplicationWindow):
                                         lambda v: self.apps.set_int("opacity", int(round(v * 2.55))))
         self.apps_dynamic = self.switch(g, "Keep the active window solid",
                                         "Only background windows stay glassy", self.apps, "dynamic-opacity")
+        page.add(g)
+
+        # iPhone style
+        g = Adw.PreferencesGroup(title="iPhone style",
+                                 description="The top-right menu and Settings in the same glass style.")
+        if os.path.isdir(os.path.join(EXT_DIR, CONTROL_CENTER)):
+            row = Adw.SwitchRow(title="iPhone Control Center",
+                                subtitle="Rounded tiles, blue icons when on, thick white sliders")
+            row.set_active(extension_enabled(CONTROL_CENTER))
+            row.connect("notify::active", lambda r, _p: set_extension(CONTROL_CENTER, r.get_active()))
+            g.add(row)
+        if os.path.exists(IOS_SETTINGS):
+            row = Adw.SwitchRow(title="iPhone-style Settings",
+                                subtitle="Coloured icons, glass groups, green switches (reopen apps to see it)")
+            row.set_active(os.path.exists(IOS_CSS))
+            row.connect("notify::active", lambda r, _p: subprocess.Popen(
+                ["bash", IOS_SETTINGS] + ([] if r.get_active() else ["--undo"]),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            g.add(row)
         page.add(g)
 
         # Strength

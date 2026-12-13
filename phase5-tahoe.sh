@@ -93,6 +93,9 @@ echo "== iPhone Control Center look for the top-right menu =="
 CC=control-center@ubuntu-macos-setup
 rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,metadata.json,stylesheet.css} "$EXT/$CC/"
 gext -F enable "$CC" >/dev/null 2>&1 && ok "Control Center style installed" || warn "Control Center: enable it after logging in"
+
+echo "== iPhone-style Settings (coloured icons, glass groups, green switches) =="
+bash "$D/ios-settings/install.sh" && ok "iPhone-style Settings on (switch in Liquid Glass)"
 # Free the middle of the top bar for the island: the clock moves right, like macOS
 GSETTINGS_SCHEMA_DIR="$EXT/just-perfection-desktop@just-perfection/schemas" \
   gsettings set org.gnome.shell.extensions.just-perfection clock-menu-position 1 2>/dev/null

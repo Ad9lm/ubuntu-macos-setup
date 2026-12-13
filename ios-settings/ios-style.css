@@ -1,0 +1,155 @@
+/* iPhone Settings look for GTK4 / libadwaita apps (GNOME Settings above all), in the same
+   Liquid Glass style as the rest of the desktop: translucent glass cells, iOS colours.
+   Loaded by ~/.config/gtk-4.0/gtk.css after the MacTahoe theme, so these rules win.
+   The icon glyphs come from ios-settings/icons (drawn by make-icons.py). */
+
+/* ---------- Settings sidebar: a coloured rounded square behind each icon, like iOS ----------
+   The rows have no names, so they are coloured by position. Only the main list is matched
+   (the search results list is the stack's second child), and hidden rows and the separators
+   between groups do not count, so the order is the visible one:
+   1 Wi-Fi  2 Network  3 Bluetooth | 4 Displays  5 Sound  6 Power  7 Multitasking  8 Appearance
+   9 Ubuntu Desktop | 10 Apps  11 Notifications  12 Search  13 Online Accounts  14 Sharing
+   15 Wellbeing | 16 Mouse & Touchpad  17 Keyboard  18 Color  19 Printers | 20 Accessibility
+   21 Privacy & Security  22 System */
+stack > list.navigation-sidebar > row > grid > image {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 5px;
+  margin: -3px 2px -3px 0;
+  border-radius: 8px;
+  background-color: #0a84ff;
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.30);
+  color: white;
+}
+stack > list.navigation-sidebar:first-child > row > grid > image { background-color: #8e8e93; }
+stack > list.navigation-sidebar:first-child > row:nth-child(1) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(2) > grid > image { background-color: #30d158; }
+stack > list.navigation-sidebar:first-child > row:nth-child(3) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(4) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(5) > grid > image { background-color: #ff375f; }
+stack > list.navigation-sidebar:first-child > row:nth-child(6) > grid > image { background-color: #30d158; }
+stack > list.navigation-sidebar:first-child > row:nth-child(7) > grid > image { background-color: #5e5ce6; }
+stack > list.navigation-sidebar:first-child > row:nth-child(8) > grid > image { background-color: #32ade6; }
+stack > list.navigation-sidebar:first-child > row:nth-child(9) > grid > image { background-color: #ff9f0a; }
+stack > list.navigation-sidebar:first-child > row:nth-child(10) > grid > image { background-color: #bf5af2; }
+stack > list.navigation-sidebar:first-child > row:nth-child(11) > grid > image { background-color: #ff453a; }
+stack > list.navigation-sidebar:first-child > row:nth-child(12) > grid > image { background-color: #8e8e93; }
+stack > list.navigation-sidebar:first-child > row:nth-child(13) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(14) > grid > image { background-color: #30d158; }
+stack > list.navigation-sidebar:first-child > row:nth-child(15) > grid > image { background-color: #5e5ce6; }
+stack > list.navigation-sidebar:first-child > row:nth-child(16) > grid > image { background-color: #8e8e93; }
+stack > list.navigation-sidebar:first-child > row:nth-child(17) > grid > image { background-color: #8e8e93; }
+stack > list.navigation-sidebar:first-child > row:nth-child(18) > grid > image { background-color: #ff9f0a; }
+stack > list.navigation-sidebar:first-child > row:nth-child(19) > grid > image { background-color: #8e8e93; }
+stack > list.navigation-sidebar:first-child > row:nth-child(20) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(21) > grid > image { background-color: #0a84ff; }
+stack > list.navigation-sidebar:first-child > row:nth-child(22) > grid > image { background-color: #8e8e93; }
+
+/* sidebar rows: rounded like iPad Settings, selected row filled blue */
+stack > list.navigation-sidebar > row {
+  border-radius: 10px;
+  min-height: 40px;
+}
+stack > list.navigation-sidebar > row:selected,
+stack > list.navigation-sidebar > row:selected:hover {
+  background-color: rgba(10, 132, 255, 0.55);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: white;
+}
+
+/* rounded grey search field */
+searchbar entry,
+entry.search,
+searchbar > revealer > box entry {
+  border-radius: 10px;
+  background-color: rgba(118, 118, 128, 0.24);
+  box-shadow: none;
+  border: none;
+  min-height: 34px;
+}
+
+/* ---------- pages: grouped cells as Liquid Glass panes (no flat black) ---------- */
+list.boxed-list,
+.boxed-list {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.10), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+list.boxed-list > row,
+.boxed-list > row {
+  min-height: 44px;
+  background-color: transparent;
+}
+list.boxed-list > row:not(:last-child),
+.boxed-list > row:not(:last-child) {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+list.boxed-list > row:first-child,
+.boxed-list > row:first-child { border-radius: 13px 13px 0 0; }
+list.boxed-list > row:last-child,
+.boxed-list > row:last-child { border-radius: 0 0 13px 13px; }
+list.boxed-list > row:only-child,
+.boxed-list > row:only-child { border-radius: 13px; }
+list.boxed-list > row:hover,
+.boxed-list > row.activatable:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+list.boxed-list > row:active,
+.boxed-list > row.activatable:active {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+row .subtitle,
+row.property .subtitle {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* group titles: small grey capitals above each group */
+preferencesgroup > box > box.header .title,
+preferencesgroup > box > box.header label.heading {
+  text-transform: uppercase;
+  font-size: 0.82em;
+  font-weight: normal;
+  letter-spacing: 0.02em;
+  color: rgba(235, 235, 245, 0.60);
+}
+preferencesgroup > box > box.header .description {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* ---------- iOS switches: green when on, round white knob with a soft shadow ---------- */
+switch {
+  min-width: 46px;
+  min-height: 26px;
+  padding: 2px;
+  border-radius: 9999px;
+  border: none;
+  background-color: rgba(120, 120, 128, 0.32);
+  box-shadow: none;
+}
+switch:hover { background-color: rgba(120, 120, 128, 0.42); }
+switch:checked,
+switch:checked:backdrop { background-color: #30d158; }
+switch:checked:hover { background-color: #3ddc66; }
+switch:checked:active { background-color: #28b84d; }
+switch > slider {
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0;
+  border-radius: 9999px;
+  border: none;
+  background-color: white;
+  background-image: linear-gradient(to bottom, #ffffff, #f2f2f7);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.30), inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+switch image { color: transparent; }   /* no I/O marks on the track */
+switch:disabled { opacity: 0.45; }
+
+/* blue buttons and links like iOS */
+button.suggested-action,
+button.suggested-action:hover {
+  background-color: #0a84ff;
+  color: white;
+  border-radius: 10px;
+}
