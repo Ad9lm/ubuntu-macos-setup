@@ -13,7 +13,7 @@ rm -rf "$HOME/.config/gtk-4.0/assets" "$HOME/.config/gtk-4.0/windows-assets"
 command -v flatpak >/dev/null && flatpak override --user --reset
 command -v flatpak >/dev/null && for a in org.gnome.Showtime; do flatpak override --user --reset $a 2>/dev/null; done
 
-# Apple-style app names/icons and the Liquid Glass app
+# Apple-style app names/icons and the old Liquid Glass app (now a tile in the top-right menu)
 BK="$HOME/.local/share/macos-setup-backup"
 if [ -f "$BK/desktop-overrides.txt" ]; then
   sort -u "$BK/desktop-overrides.txt" | while read -r f; do rm -f "$HOME/.local/share/applications/$f"; done

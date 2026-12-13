@@ -4,7 +4,8 @@
 It only changes settings of the Blur my Shell, Dash to Dock and Dynamic Island
 extensions (and switches between Dash to Dock and Dash2Dock Animated), and turns the
 iPhone Control Center and iPhone-style Settings looks on or off. Every
-change is applied live and can be undone with the "Normal" preset.
+change is applied live and can be undone with the "Normal" preset. The Transparency slider blends the
+presets, like the single Liquid Glass slider of iOS 27.
 """
 import os
 import subprocess
@@ -39,6 +40,10 @@ EFFECTS = [  # (pipeline id, label)
 PANEL_STYLES = ["Transparent", "Light", "Dark", "Contrasted", "Automatic"]
 
 PRESETS = {
+    "Tinted": dict(panel=True, panel_fx="pipeline_default", dock=True, dock_fx="pipeline_default",
+                   popup=True, popup_fx="pipeline_default", apps=False, apps_opacity=245,
+                   apps_dynamic=True, dock_opacity=0.70, radius=25.0, brightness=0.45, refraction=0.4,
+                   island=85),
     "Normal": dict(panel=True, panel_fx="pipeline_default", dock=True, dock_fx="pipeline_default",
                    popup=True, popup_fx="pipeline_default", apps=False, apps_opacity=230,
                    apps_dynamic=True, dock_opacity=0.35, radius=30.0, brightness=0.6, refraction=0.5,
@@ -56,6 +61,32 @@ PRESETS = {
                     apps_dynamic=False, dock_opacity=0.0, radius=55.0, brightness=0.85, refraction=0.9,
                     island=36),
 }
+
+# One transparency slider like iOS 27 (Settings > Appearance > Liquid Glass): 0 = tinted,
+# the middle = the default (Normal), 100 = clearest. Numbers between two presets are blended.
+SLIDER_STOPS = [(0, "Tinted"), (50, "Normal"), (67, "Frosted"), (83, "Liquid Glass"), (100, "Maximum")]
+BLENDED = ("apps_opacity", "dock_opacity", "radius", "brightness", "refraction", "island")
+
+
+def blend(position):
+    """Preset values for a slider position (0-100)."""
+    for (lo, a), (hi, b) in zip(SLIDER_STOPS, SLIDER_STOPS[1:]):
+        if position <= hi:
+            t = (position - lo) / (hi - lo)
+            p = dict(PRESETS[a] if t < 0.5 else PRESETS[b])
+            for k in BLENDED:
+                p[k] = PRESETS[a][k] + (PRESETS[b][k] - PRESETS[a][k]) * t
+            return p
+    return dict(PRESETS[SLIDER_STOPS[-1][1]])
+
+
+def slider_position(brightness):
+    """Where the current glass brightness sits on the transparency slider."""
+    for (lo, a), (hi, b) in zip(SLIDER_STOPS, SLIDER_STOPS[1:]):
+        ba, bb = PRESETS[a]["brightness"], PRESETS[b]["brightness"]
+        if brightness <= bb:
+            return lo + (hi - lo) * max(0.0, (brightness - ba) / (bb - ba))
+    return 100.0
 
 
 def ext_settings(uuid, schema_id):
@@ -165,7 +196,7 @@ class Window(Adw.ApplicationWindow):
 
         # Presets
         g = Adw.PreferencesGroup(title="Style",
-                                 description="Start from a preset, then fine-tune below. Normal is the default.")
+                                 description="Drag Transparency or pick a preset, then fine-tune below. Normal is the default.")
         box = Gtk.Box(spacing=8, homogeneous=True, margin_top=4, margin_bottom=4)
         for name in PRESETS:
             b = Gtk.Button(label=name)
@@ -174,6 +205,21 @@ class Window(Adw.ApplicationWindow):
             b.connect("clicked", self.on_preset, name)
             box.append(b)
         g.add(box)
+        row = Adw.ActionRow(title="Transparency",
+                            subtitle="One slider for all the glass, like iOS 27. The middle is the default")
+        self.clarity = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.clarity.set_hexpand(True)
+        self.clarity.set_size_request(220, -1)
+        self.clarity.set_draw_value(False)
+        self.clarity.add_mark(0, Gtk.PositionType.BOTTOM, "Tinted")
+        self.clarity.add_mark(50, Gtk.PositionType.BOTTOM, None)
+        self.clarity.add_mark(100, Gtk.PositionType.BOTTOM, "Clear")
+        self.clarity.set_value(slider_position(
+            self.pipes.get("pipeline_default", "dual_kawase_blur", "brightness", 0.6)))
+        self._clarity_timer = 0
+        self.clarity.connect("value-changed", self.on_clarity)
+        row.add_suffix(self.clarity)
+        g.add(row)
         page.add(g)
 
         # Top bar
@@ -216,7 +262,7 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
 
         # Menus
-        g = Adw.PreferencesGroup(title="Menus & notifications")
+        g = Adw.PreferencesGroup(title="Menus and notifications")
         self.popup_blur = self.switch(g, "Glass menus", "Menus, notifications, quick settings, dialogs",
                                       self.popup, "blur")
         self.popup_fx = self.effect_row(g, self.popup)
@@ -339,8 +385,27 @@ class Window(Adw.ApplicationWindow):
         self.apps.set_boolean("blur", row.get_active())
         self.apps.set_boolean("enable-all", row.get_active())
 
+    def on_clarity(self, scale):
+        # wait until the slider rests for a moment: every change rewrites Blur my Shell's effects
+        if self._clarity_timer:
+            GLib.source_remove(self._clarity_timer)
+        self._clarity_timer = GLib.timeout_add(180, self._apply_clarity)
+
+    def _apply_clarity(self):
+        self._clarity_timer = 0
+        self.apply(blend(self.clarity.get_value()))
+        return GLib.SOURCE_REMOVE
+
     def on_preset(self, _button, name):
-        p = PRESETS[name]
+        self.apply(PRESETS[name])
+        pos = next((x for x, n in SLIDER_STOPS if n == name), None)
+        if pos is not None:
+            self.clarity.handler_block_by_func(self.on_clarity)
+            self.clarity.set_value(pos)
+            self.clarity.handler_unblock_by_func(self.on_clarity)
+        self.toast.add_toast(Adw.Toast(title=f"{name} style applied"))
+
+    def apply(self, p):
         ids = [e[0] for e in EFFECTS]
         self.panel_blur.set_active(p["panel"])
         self.panel_fx.set_selected(ids.index(p["panel_fx"]))
@@ -357,7 +422,6 @@ class Window(Adw.ApplicationWindow):
         self.refraction.set_value(p["refraction"] * 100)
         if self.island_opacity:
             self.island_opacity.set_value(p["island"])
-        self.toast.add_toast(Adw.Toast(title=f"{name} style applied"))
 
 
 class App(Adw.Application):

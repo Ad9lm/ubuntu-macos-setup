@@ -4,7 +4,7 @@
 # - MacTahoe GTK/libadwaita theme, shell theme, icons, cursors and wallpaper
 # - "Liquid Glass" control app (presets: Normal / Frosted / Liquid Glass / Maximum)
 # - Extensions: Rounded Window Corners Reborn, our own Dynamic Island (extensions/ folder),
-#   Dash2Dock Animated (installed but OFF; switch it on from the Liquid Glass app)
+#   Dash2Dock Animated (installed but OFF; switch it on from the Liquid Glass tile in the top-right menu)
 # - Video player (GNOME Showtime from Flathub, user install) and default apps for photos/videos
 # - Apple-style names and icons for App Center (App Store) and Firefox (Safari)
 # Everything is user-level and undone by revert-macos.sh.
@@ -68,7 +68,7 @@ for d in "$HOME"/.local/share/gnome-shell/extensions/*/schemas; do [ -d "$d" ] &
 # macOS dock: icons grow in a wave under the pointer and bounce when an app opens.
 # Dash2Dock Animated replaces Dash to Dock; extensions/dash2dock-fix.py fixes the dock vanishing
 # after a monitor change on GNOME 50 and gives it the Launchpad button. Tune it, or switch back
-# to the classic dock, in the Liquid Glass app.
+# to the classic dock, in the Liquid Glass tile of the top-right menu.
 D2D="$HOME/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com"
 LP="$HOME/.themes/MacTahoe-Dark/gnome-shell/assets/view-app-grid.svg"
 [ -f "$LP" ] && install -Dm644 "$LP" "$HOME/.local/share/macos-logo/launchpad.svg"
@@ -145,20 +145,11 @@ if gnome-extensions info ubuntu-appindicators@ubuntu.com >/dev/null 2>&1; then
   gnome-extensions disable appindicatorsupport@rgcjonas.gmail.com 2>/dev/null
 fi
 
-echo "== Liquid Glass control app =="
-mkdir -p "$HOME/.local/share/liquid-glass"
-cp "$D/liquid-glass/liquid-glass.py" "$HOME/.local/share/liquid-glass/liquid-glass.py"
-cat > "$APPS/io.github.ubuntu_macos_setup.LiquidGlass.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Liquid Glass
-Comment=Control transparency and glass effects
-Exec=python3 $HOME/.local/share/liquid-glass/liquid-glass.py
-Icon=preferences-desktop-theme
-Categories=Settings;DesktopSettings;
-Keywords=glass;blur;transparency;dock;theme;
-EOF
-ok "Liquid Glass app added to the app grid"
+echo "== Liquid Glass controls live in the top-right menu now =="
+# The separate Liquid Glass app was replaced by the Liquid Glass tile (control-center extension)
+rm -f "$APPS/io.github.ubuntu_macos_setup.LiquidGlass.desktop"
+rm -rf "$HOME/.local/share/liquid-glass"
+ok "Liquid Glass: open the top-right menu, Liquid Glass tile"
 
 echo "== Firefox: Chrome-style tabs =="
 # The MacTahoe Firefox theme draws one wide Safari-style tab row under the address bar.

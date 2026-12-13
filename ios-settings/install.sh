@@ -26,7 +26,7 @@ if [ "${1:-}" = "--undo" ]; then
   echo "iPhone Settings look removed (reopen apps to see it)"; exit 0
 fi
 
-# keep a copy in a fixed place so the Liquid Glass app can turn this on and off
+# keep a copy in a fixed place so the Liquid Glass tile (top-right menu) can turn this on and off
 HOME_COPY="$HOME/.local/share/ios-settings"
 if [ "$D" != "$HOME_COPY" ]; then
   mkdir -p "$HOME_COPY/icons"

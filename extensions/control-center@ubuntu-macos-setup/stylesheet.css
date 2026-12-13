@@ -20,7 +20,8 @@
   background-color: rgba(120, 120, 128, 0.30) !important;
   border-radius: 24px !important;
   box-shadow: none !important;
-  border: none !important;
+  /* iOS 27: a fine light edge keeps each glass tile apart from what is behind it */
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
   min-height: 64px;
   color: white;
 }
@@ -41,6 +42,7 @@
 .quick-settings .quick-toggle-has-menu .quick-toggle:checked {
   background: none !important;
   box-shadow: none !important;
+  border: none !important;
   color: white;
 }
 .quick-settings .quick-toggle-has-menu .quick-toggle { padding: 10px 0 10px 12px !important; }
@@ -86,6 +88,7 @@
   background-color: rgba(120, 120, 128, 0.30) !important;
   border-radius: 24px !important;
   box-shadow: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
   padding: 8px 10px !important;
   min-height: 52px;
 }
@@ -127,6 +130,7 @@
   border-radius: 9999px;
   background-color: rgba(120, 120, 128, 0.30);
   box-shadow: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.09);
   color: white;
 }
 .quick-settings .quick-settings-system-item .icon-button:hover { background-color: rgba(120, 120, 128, 0.45); }
@@ -145,3 +149,14 @@
 .quick-toggle-menu .popup-menu-item:selected { background-color: rgba(255, 255, 255, 0.12) !important; }
 .quick-toggle-menu .header .icon { padding: 10px; border-radius: 9999px; background-color: rgba(255, 255, 255, 0.16); }
 .quick-toggle-menu .header .icon.active { background-color: #0a84ff; color: white; }
+
+/* Liquid Glass tile: slider rows in its list */
+.quick-toggle-menu .liquid-glass-slider-item { padding: 8px 12px 10px; }
+.quick-toggle-menu .liquid-glass-slider-item .slider {
+  height: 22px;
+  -slider-handle-radius: 0px;
+  -barlevel-height: 22px;
+  -barlevel-background-color: rgba(255, 255, 255, 0.14);
+  -barlevel-active-background-color: white;
+  -barlevel-border-width: 0;
+}
