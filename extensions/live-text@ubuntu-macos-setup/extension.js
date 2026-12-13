@@ -77,13 +77,12 @@ export default class LiveTextExtension extends Extension {
         });
         ui.add_child(this._textTooltip);
 
-        // layer over the frozen screen, under the bottom panel
-        this._overlay = new St.Widget({reactive: true, visible: false, x: 0, y: 0});
-        this._overlay.add_constraint(new Clutter.BindConstraint({
-            source: global.stage, coordinate: Clutter.BindCoordinate.SIZE,
-        }));
+        // layer over the cropped area (step 2), under the bottom panel; outside it the normal
+        // area selector still works, so dragging outside picks another area
+        this._overlay = new St.Widget({reactive: true, visible: false, clip_to_allocation: true});
         ui.insert_child_below(this._overlay, ui._primaryMonitorBin);
-        this._overlay.set_cursor_type(Clutter.CursorType.TEXT);   // I-beam over the screen
+        this._overlay.set_cursor_type(Clutter.CursorType.TEXT);   // I-beam over the text
+        this._rect = null;
 
         this._hint = new St.Label({
             style: HINT_STYLE, visible: false,
@@ -97,6 +96,19 @@ export default class LiveTextExtension extends Extension {
         this._connect(ui, 'closed', () => {
             this._textButton.checked = false;
             this._clearWords();
+        });
+
+        // step 1: crop like a normal screenshot; reading starts when the drag ends
+        this._connect(ui._areaSelector, 'drag-started', () => {
+            if (!this._textButton.checked)
+                return;
+            this._clearWords();
+            this._overlay.hide();
+            this._showHint('Let go to read the text in the area');
+        });
+        this._connect(ui._areaSelector, 'drag-ended', () => {
+            if (this._textButton.checked)
+                this._readArea();
         });
 
         this._connect(this._overlay, 'button-press-event', (_a, event) => {
@@ -127,26 +139,15 @@ export default class LiveTextExtension extends Extension {
         const ui = this._ui;
         if (on) {
             ui._shotButton.checked = true;          // frozen screen, no recording
-            ui._selectionButton.checked = true;
-            ui._areaSelector.remove_all_transitions();
-            ui._areaSelector.reactive = false;
-            ui._areaSelector.hide();
+            ui._selectionButton.checked = true;     // text always starts from a cropped area
             ui._typeButtonContainer.hide();
-            this._overlay.show();
-            if (this._words)
-                this._showWords();
-            else
-                this._startOcr();
+            this._readArea();
         } else {
             this._dragging = false;
+            this._clearWords();
             this._overlay.hide();
             this._hint.hide();
             ui._typeButtonContainer.show();
-            if (ui._selectionButton.checked) {
-                ui._areaSelector.show();
-                ui._areaSelector.opacity = 255;
-                ui._areaSelector.reactive = true;
-            }
         }
         // the photo button looks unselected while text mode is on
         GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
@@ -166,9 +167,24 @@ export default class LiveTextExtension extends Extension {
         this._hint.show();
     }
 
+    _readArea() {
+        const [x, y, w, h] = this._ui._areaSelector.getGeometry();
+        this._clearWords();
+        if (!(w >= 8 && h >= 8)) {
+            this._overlay.hide();
+            this._showHint('Drag over the part of the screen with the text');
+            return;
+        }
+        this._rect = [x, y, w, h];
+        this._overlay.set({x, y, width: w, height: h});
+        this._overlay.show();
+        this._startOcr();
+    }
+
     async _startOcr(tries = 0) {
         const ui = this._ui;
         const run = ++this._ocrRun;
+        const [rx, ry, rw, rh] = this._rect;
         const content = ui._stageScreenshot.get_content();
         if (!content) {     // the frozen screen is still being taken
             if (tries < 30)
@@ -185,7 +201,8 @@ export default class LiveTextExtension extends Extension {
             const scale = ui._scale || 1;
             const path = GLib.build_filenamev([GLib.get_tmp_dir(), `live-text-${GLib.get_real_time()}.png`]);
             const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.PRIVATE, null);
-            await Shell.Screenshot.composite_to_stream(texture, 0, 0, texture.get_width(), texture.get_height(),
+            await Shell.Screenshot.composite_to_stream(texture,
+                Math.round(rx * scale), Math.round(ry * scale), Math.round(rw * scale), Math.round(rh * scale),
                 scale, null, 0, 0, 1, stream);
             stream.close(null);
 
@@ -201,30 +218,31 @@ export default class LiveTextExtension extends Extension {
                     }
                 });
             });
-            if (run !== this._ocrRun || !this._ui)
+            if (run !== this._ocrRun || !this._ui || !this._rect)
                 return;     // closed or reopened meanwhile
             this._words = JSON.parse(stdout || '[]').map(([x, y, w, h, t, line]) => ({
-                x: x / scale, y: y / scale, w: w / scale, h: h / scale, t, line, box: null,
+                x: rx + x / scale, y: ry + y / scale, w: w / scale, h: h / scale, t, line, box: null,
             }));
             if (this._textButton.checked)
                 this._showWords();
         } catch (e) {
             logError(e, 'Live Text');
             if (run === this._ocrRun)
-                this._showHint('Could not read the screen');
+                this._showHint('Could not read the text');
         }
     }
 
     _showWords() {
         for (const w of this._words) {
             if (!w.box) {
-                w.box = new St.Widget({style: WORD_STYLE, x: w.x - 2, y: w.y - 2, width: w.w + 4, height: w.h + 4});
+                const [ox, oy] = this._rect;
+                w.box = new St.Widget({style: WORD_STYLE, x: w.x - ox - 2, y: w.y - oy - 2, width: w.w + 4, height: w.h + 4});
                 this._overlay.add_child(w.box);
             }
         }
         this._showHint(this._words.length
-            ? 'Drag over the text to copy it'
-            : 'No text found on the screen');
+            ? 'Drag over the words to copy them  ·  drag outside for another area'
+            : 'No text here  ·  drag to pick another area');
     }
 
     _clearWords() {
@@ -260,7 +278,7 @@ export default class LiveTextExtension extends Extension {
                 x0 = Math.min(x0, next.x + next.w);
                 x1 = Math.max(x1, next.x);
             }
-            w.box.set({style: on ? SELECTED_STYLE : WORD_STYLE, x: x0, width: x1 - x0});
+            w.box.set({style: on ? SELECTED_STYLE : WORD_STYLE, x: x0 - this._rect[0], width: x1 - x0});
         });
     }
 

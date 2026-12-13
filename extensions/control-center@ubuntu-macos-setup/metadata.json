@@ -1,0 +1,7 @@
+{
+  "uuid": "control-center@ubuntu-macos-setup",
+  "name": "iPhone Control Center",
+  "description": "Restyles the top-right menu like the iPhone Control Center: dark glass, rounded tiles with a round icon that turns blue when on, thick white sliders without a knob, round buttons. Styling only; nothing runs.",
+  "shell-version": ["48", "49", "50"],
+  "url": "https://github.com/Ad9lm/ubuntu-macos-setup"
+}

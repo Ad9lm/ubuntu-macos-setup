@@ -71,6 +71,7 @@ def find_boxes(path, strips=8):
     im = Image.open(path).convert("L")
     a = np.asarray(im, dtype=np.int16)
     height = a.shape[0]
+    strips = max(1, min(strips, height // 120))  # a small crop is read in one go
     blank = np.abs(a - np.median(a, axis=1, keepdims=True)).max(axis=1) < 24
     cuts = [0]
     for k in range(1, strips):
