@@ -80,7 +80,7 @@ if [ -d "$D2D/schemas" ]; then
   # a dot under running apps; the dock steps aside when a window reaches it and comes back
   # when the pointer pushes against the bottom edge, so clicks near a window bottom never hit it
   d2d running-indicator-style 2; d2d running-indicator-size 2
-  d2d autohide-dash true; d2d autohide-dodge true; d2d pressure-sense true
+  d2d autohide-dash false; d2d autohide-dodge true; d2d pressure-sense true   # "Keep dock always visible" in the Liquid Glass tile
   gext -F disable dash-to-dock@micxgx.gmail.com >/dev/null 2>&1
   gext -F enable dash2dock-lite@icedman.github.com >/dev/null 2>&1 && ok "animated macOS dock (wave + bounce)"
 fi

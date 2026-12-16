@@ -226,9 +226,15 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
                 this._bounce = new PopupMenu.PopupSwitchMenuItem('Bounce when opening apps',
                     this.anim.get_boolean('open-app-animation'));
                 this._bounce.connect('toggled', (_i, on) => this.anim.set_boolean('open-app-animation', on));
+                // on: the dock stays put and maximized windows stop above it;
+                // off: it steps aside when a window reaches it (push the pointer down to bring it back)
+                this._keepDock = new PopupMenu.PopupSwitchMenuItem('Keep dock always visible',
+                    !this.anim.get_boolean('autohide-dash'));
+                this._keepDock.connect('toggled', (_i, on) => this.anim.set_boolean('autohide-dash', !on));
                 this.menu.addMenuItem(this._zoom);
                 this.menu.addMenuItem(this._bounce);
-                this._zoom.visible = this._bounce.visible = extensionEnabled(D2DA);
+                this.menu.addMenuItem(this._keepDock);
+                this._zoom.visible = this._bounce.visible = this._keepDock.visible = extensionEnabled(D2DA);
             }
         }
 
@@ -311,6 +317,8 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
             this._zoom.visible = on;
         if (this._bounce)
             this._bounce.visible = on;
+            if (this._keepDock)
+                this._keepDock.visible = on;
     }
 });
 
