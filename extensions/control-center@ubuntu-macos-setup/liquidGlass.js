@@ -317,8 +317,8 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
             this._zoom.visible = on;
         if (this._bounce)
             this._bounce.visible = on;
-            if (this._keepDock)
-                this._keepDock.visible = on;
+        if (this._keepDock)
+            this._keepDock.visible = on;
     }
 });
 
