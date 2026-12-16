@@ -8,6 +8,8 @@
    dock stayed invisible but still took clicks. It is now shown when the animation ends.
 3. Launchpad button: uses the macOS Launchpad icon from ~/.local/share/macos-logo/launchpad.svg
    (copied from the MacTahoe shell theme by phase5-tahoe.sh) instead of the 9-dot grid.
+4. When the dock is kept visible, maximized windows stop right at its top edge instead of
+   leaving an empty strip of wallpaper above it.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
 GNOME Shell loads the new code at the next log in.
@@ -89,6 +91,13 @@ PATCHES = {
     let dock = this.dock;
     if (!dock || !dock.dash) return; // ubuntu-macos-setup fix: dock rebuilt after a monitor change
 """),
+        ("""        dock.struts.height =
+          dock._background.height +
+          iconSize * 0.2 * scaleFactor +
+          edge_distance -""",
+         """        dock.struts.height =
+          dock._background.height + // ubuntu-macos-setup fix: no empty strip above a fixed dock
+          edge_distance -"""),
     ],
 }
 
