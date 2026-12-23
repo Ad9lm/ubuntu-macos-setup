@@ -7,7 +7,7 @@ Usage: make-theme.py OUTDIR [WIDTH HEIGHT [PERSONAL.json]]   (default 2560 x 160
 PERSONAL.json (optional, kept on your own computer, never in the repo) turns it into a
 personal welcome screen: {"greeting": "hello", "name": "...", "subtitle": "...",
 "device": "...", "photo": "/path/to/photo.png"}. The text is drawn into the background,
-the photo becomes a round avatar for both choices, in a dark grid style with cyan and
+the photo becomes one round avatar at the top, the rows show Tux and the Windows panes, in a dark grid style with cyan and
 violet light and a Liquid Glass panel.
 """
 import json
@@ -210,7 +210,7 @@ if CONF:
         return w
 
     # greeting with a cyan to violet gradient
-    gf = font("InterDisplay-Thin.otf", 170)
+    gf = font("InterDisplay-Thin.otf", 130)
     greet = CONF.get("greeting", "hello")
     box = d.textbbox((0, 0), greet, font=gf)
     gw, gh = box[2] - box[0], box[3] - box[1]
@@ -221,18 +221,18 @@ if CONF:
     for x in range(mask.size[0]):
         gdr.line([(x, 0), (x, mask.size[1])], fill=lerp(CYAN, VIOLET, x / max(1, mask.size[0] - 1)) + (255,))
     halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gx, gy = (W - gw) // 2, px(150)
+    gx, gy = (W - gw) // 2, px(330)
     halo.paste(Image.new("RGBA", mask.size, CYAN + (120,)), (gx, gy), mask)
     bg.alpha_composite(halo.filter(ImageFilter.GaussianBlur(px(18))))
     bg.paste(grad, (gx, gy), mask)
 
     if CONF.get("name"):
-        center_text(px(380), "Welcome, " + CONF["name"], font("Inter-SemiBold.otf", 56), (240, 243, 250))
+        center_text(px(470), "Welcome, " + CONF["name"], font("Inter-SemiBold.otf", 56), (240, 243, 250))
     if CONF.get("subtitle"):
-        center_text(px(462), CONF["subtitle"], font("Inter-Regular.otf", 32), (125, 220, 240))
+        center_text(px(545), CONF["subtitle"], font("Inter-Regular.otf", 32), (125, 220, 240))
 
     # Liquid Glass panel behind the two choices: clear fill, dark rim, bright top edge
-    pw, ph, py = px(1000), px(520), px(540)
+    pw, ph, py = px(1000), px(480), px(620)
     px0 = (W - pw) // 2
     blur = bg.crop((px0, py, px0 + pw, py + ph)).filter(ImageFilter.GaussianBlur(px(30)))
     pm = Image.new("L", (pw, ph), 0)
@@ -248,7 +248,7 @@ if CONF:
     pd.arc([pw - px(110), px(2), pw - px(2), px(110)], 270, 360, fill=(255, 255, 255, 150), width=max(1, px(2)))
     bg.alpha_composite(panel, (px0, py))
 
-    center_text(px(1100), "Arrow keys to choose, Enter to start", font("Inter-Regular.otf", 28), (130, 140, 160))
+    center_text(px(1135), "Arrow keys to choose, Enter to start", font("Inter-Regular.otf", 28), (130, 140, 160))
 
     # device name with a small chip mark at the bottom
     if CONF.get("device"):
@@ -267,43 +267,72 @@ if CONF:
         d.text((x0 + cs + px(16), yb - px(2)), CONF["device"], font=f, fill=(200, 206, 220))
     bg.convert("RGB").save(os.path.join(OUT, "background.png"), optimize=True)
 
-    # round avatars from the photo, with a small system badge
-    def avatar(path, accent, badge):
-        n = px(170)
+    # the photo as one round avatar at the top, with a cyan ring and glow
+    def avatar(n):
         big = n * 4
         im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
         src = Image.open(CONF["photo"]).convert("RGB")
         sw, sh = src.size
         side = int(min(sw, sh) * CONF.get("photo_zoom", 0.78))
-        src = src.crop(((sw - side) // 2, (sh - side) // 2, (sw + side) // 2, (sh + side) // 2)).resize((big - 40, big - 40), Image.LANCZOS)
+        src = src.crop(((sw - side) // 2, (sh - side) // 2, (sw + side) // 2, (sh + side) // 2)).resize((big - 48, big - 48), Image.LANCZOS)
         m = Image.new("L", src.size, 0)
         ImageDraw.Draw(m).ellipse([0, 0, src.size[0] - 1, src.size[1] - 1], fill=255)
-        im.paste(src, (20, 20), m)
+        im.paste(src, (24, 24), m)
+        ImageDraw.Draw(im).ellipse([18, 18, big - 19, big - 19], outline=CYAN + (255,), width=16)
+        return im.resize((n, n), Image.LANCZOS)
+
+    if CONF.get("photo"):
+        n = px(230)
+        ax, ay = (W - n) // 2, px(80)
+        bgi = Image.open(os.path.join(OUT, "background.png")).convert("RGBA")
+        glow2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(glow2).ellipse([ax - px(10), ay - px(10), ax + n + px(10), ay + n + px(10)], fill=CYAN + (110,))
+        bgi.alpha_composite(glow2.filter(ImageFilter.GaussianBlur(px(28))))
+        bgi.alpha_composite(avatar(n), (ax, ay))
+        bgi.convert("RGB").save(os.path.join(OUT, "background.png"), optimize=True)
+
+    # system logos for the two rows, drawn here: Tux for Linux, the four panes for Windows
+    def tux(path, n):
+        big = n * 4
+        u = big / 100
+        im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
         dr = ImageDraw.Draw(im)
-        dr.ellipse([16, 16, big - 17, big - 17], outline=CYAN + (255,), width=14)
-        r = big * 0.17
-        cx, cy = big * 0.17, big * 0.83
-        dr.ellipse([cx - r - 10, cy - r - 10, cx + r + 10, cy + r + 10], fill=(9, 13, 22, 255))
-        dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=accent + (255,))
-        u = r / 22
-        if badge == "windows":
-            q, gap = 8 * u, 2 * u
-            for dx in (-1, 1):
-                for dy in (-1, 1):
-                    xa = cx + (gap if dx > 0 else -gap - q)
-                    ya = cy + (gap if dy > 0 else -gap - q)
-                    dr.rounded_rectangle([xa, ya, xa + q, ya + q], radius=1.5 * u, fill=(255, 255, 255, 255))
-        else:
-            w = int(3.4 * u)
-            dr.line([(cx - 11 * u, cy - 8 * u), (cx - 3 * u, cy), (cx - 11 * u, cy + 8 * u)], fill=(255, 255, 255, 255), width=w, joint="curve")
-            dr.line([(cx + 1 * u, cy + 8 * u), (cx + 12 * u, cy + 8 * u)], fill=(255, 255, 255, 255), width=w)
+        BLACK, WHITE, ORANGE, DORANGE = (22, 22, 26, 255), (250, 250, 250, 255), (250, 176, 30, 255), (220, 130, 20, 255)
+        dr.ellipse([24 * u, 8 * u, 76 * u, 92 * u], fill=BLACK)               # body
+        dr.ellipse([14 * u, 44 * u, 34 * u, 80 * u], fill=BLACK)              # left flipper
+        dr.ellipse([66 * u, 44 * u, 86 * u, 80 * u], fill=BLACK)              # right flipper
+        dr.ellipse([33 * u, 38 * u, 67 * u, 90 * u], fill=WHITE)              # belly
+        dr.ellipse([36 * u, 18 * u, 48 * u, 32 * u], fill=WHITE)              # eyes
+        dr.ellipse([52 * u, 18 * u, 64 * u, 32 * u], fill=WHITE)
+        dr.ellipse([41 * u, 23 * u, 47 * u, 31 * u], fill=BLACK)
+        dr.ellipse([53 * u, 23 * u, 59 * u, 31 * u], fill=BLACK)
+        dr.ellipse([38 * u, 30 * u, 62 * u, 42 * u], fill=ORANGE)             # beak
+        dr.line([(40 * u, 36 * u), (60 * u, 36 * u)], fill=DORANGE, width=int(1.5 * u))
+        dr.ellipse([18 * u, 84 * u, 48 * u, 98 * u], fill=ORANGE)             # feet
+        dr.ellipse([52 * u, 84 * u, 82 * u, 98 * u], fill=ORANGE)
         im.resize((n, n), Image.LANCZOS).save(path, optimize=True)
 
-    avatar(os.path.join(OUT, "icons", "linux.png"), (255, 140, 40), "linux")
-    avatar(os.path.join(OUT, "icons", "windows.png"), (10, 132, 255), "windows")
+    def windows_logo(path, n):
+        big = n * 4
+        im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        m, gap = big * 0.14, big * 0.035
+        q = (big - 2 * m - gap) / 2
+        for ix in range(2):
+            for iy in range(2):
+                x0, y0 = m + ix * (q + gap), m + iy * (q + gap)
+                tile = Image.new("RGBA", (int(q), int(q)))
+                td = ImageDraw.Draw(tile)
+                for k in range(int(q)):
+                    td.line([(0, k), (q, k)], fill=lerp((60, 170, 255), (0, 103, 192), (k + iy * q) / (2 * q)) + (255,))
+                im.paste(tile, (int(x0), int(y0)))
+        im.resize((n, n), Image.LANCZOS).save(path, optimize=True)
+
+    tux(os.path.join(OUT, "icons", "linux.png"), px(150))
+    windows_logo(os.path.join(OUT, "icons", "windows.png"), px(150))
     nine_slice("select", (34, 211, 238, 40), (34, 211, 238, 150))
 
-    item_h, gap = px(200), px(24)
+    item_h, gap = px(190), px(24)
     theme = f"""# Personal boot picker (ubuntu-macos-setup). Generated by make-theme.py for {W}x{H}.
 title-text: ""
 desktop-image: "background.png"
@@ -312,7 +341,7 @@ terminal-font: "MacBootText Regular {px(26)}"
 
 + boot_menu {{
   left = 50%-{px(440)}
-  top = {px(570)}
+  top = {px(645)}
   width = {px(880)}
   height = {2 * item_h + gap + px(8)}
   item_font = "MacBoot Regular {px(52)}"
@@ -321,8 +350,8 @@ terminal-font: "MacBootText Regular {px(26)}"
   item_height = {item_h}
   item_spacing = {gap}
   item_padding = {px(14)}
-  icon_width = {px(170)}
-  icon_height = {px(170)}
+  icon_width = {px(150)}
+  icon_height = {px(150)}
   item_icon_space = {px(44)}
   selected_item_pixmap_style = "select_*.png"
   scrollbar = false
