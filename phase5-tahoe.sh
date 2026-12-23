@@ -167,7 +167,8 @@ if flatpak install --user -y --noninteractive flathub org.gnome.Showtime; then o
 
 echo "== Photos app (this project) and camera (Snapshot) =="
 # Our own macOS-style Photos app. For HEIC photos, in-app video and photo details it needs:
-#   sudo apt install libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10
+#   sudo apt install libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10 intel-media-va-driver-non-free
+# (the last one plays videos on the Intel GPU; on other GPUs it is simply not needed)
 rm -rf "$HOME/.local/share/macos-photos-app" && mkdir -p "$HOME/.local/share/macos-photos-app"
 cp "$D/photos/photos.py" "$D/photos/library.py" "$HOME/.local/share/macos-photos-app/"
 cat > "$APPS/io.github.ubuntu_macos_setup.Photos.desktop" <<EOF
@@ -182,7 +183,8 @@ Keywords=pictures;images;videos;library;album;gallery;
 StartupNotify=true
 EOF
 ok "Photos app added to the app grid"
-for pkg in libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10; do
+for pkg in libheif-plugin-libde265 gstreamer1.0-gtk4 gstreamer1.0-plugins-bad gir1.2-gexiv2-0.10 \
+    $(lspci 2>/dev/null | grep -qi "VGA.*Intel" && echo intel-media-va-driver-non-free); do
   dpkg -s "$pkg" >/dev/null 2>&1 || warn "Photos works better with: sudo apt install $pkg"
 done
 if flatpak install --user -y --noninteractive flathub org.gnome.Snapshot; then ok "camera installed"; else warn "camera install failed"; fi
