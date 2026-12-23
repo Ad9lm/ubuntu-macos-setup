@@ -11,7 +11,8 @@
 4. When the dock is kept visible, maximized windows stop right at its top edge instead of
    leaving an empty strip of wallpaper above it.
 5. Minimizing a window: the Magic Lamp effect now shrinks it into its own app's icon in the dock,
-   like macOS, instead of one spot at the screen edge. phase5-tahoe.sh turns this on; the fix lets
+   like macOS, instead of one spot at the screen edge, and lands on the icon itself (the dock
+   aimed beside it because of a doubled offset). phase5-tahoe.sh turns this on; the fix lets
    the setting take effect at once instead of after the next log in.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
@@ -101,6 +102,30 @@ PATCHES = {
          """        dock.struts.height =
           dock._background.height + // ubuntu-macos-setup fix: no empty strip above a fixed dock
           edge_distance -"""),
+    ],
+    "integrations.js": [
+        ("""              dashIcon = {
+                x: transformed_position[0],
+                y: transformed_position[1],
+                width: 0,
+                height: 0,
+              };""",
+         """              // ubuntu-macos-setup fix: land on the icon as drawn (its left edge and width)
+              let [tw] = dashElement.get_transformed_size();
+              dashIcon = {
+                x: transformed_position[0],
+                y: transformed_position[1],
+                width: tw,
+                height: 0,
+                sized: true,
+              };"""),
+        ("""    let x = dashIcon.x;
+    let y = dashIcon.y;
+    let w = 0; //dashIcon.width;""",
+         """    if (dashIcon.sized) ofs = 0; // ubuntu-macos-setup fix: no extra offset, the width covers it
+    let x = dashIcon.x;
+    let y = dashIcon.y;
+    let w = dashIcon.width || 0;"""),
     ],
     "extension.js": [
         ("""        case 'lamp-app-animation': {
