@@ -10,6 +10,9 @@
    (copied from the MacTahoe shell theme by phase5-tahoe.sh) instead of the 9-dot grid.
 4. When the dock is kept visible, maximized windows stop right at its top edge instead of
    leaving an empty strip of wallpaper above it.
+5. Minimizing a window: the Magic Lamp effect now shrinks it into its own app's icon in the dock,
+   like macOS, instead of one spot at the screen edge. phase5-tahoe.sh turns this on; the fix lets
+   the setting take effect at once instead of after the next log in.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
 GNOME Shell loads the new code at the next log in.
@@ -98,6 +101,14 @@ PATCHES = {
          """        dock.struts.height =
           dock._background.height + // ubuntu-macos-setup fix: no empty strip above a fixed dock
           edge_distance -"""),
+    ],
+    "extension.js": [
+        ("""        case 'lamp-app-animation': {
+          this.integrations.hookCompiz();""",
+         """        case 'lamp-app-animation': {
+          // ubuntu-macos-setup fix: unhook first, or turning it on only works after the next log in
+          this.integrations.hookCompiz(false);
+          this.integrations.hookCompiz();"""),
     ],
 }
 

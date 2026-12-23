@@ -77,6 +77,7 @@ if [ -d "$D2D/schemas" ]; then
   d2d() { gsettings --schemadir "$D2D/schemas" set org.gnome.shell.extensions.dash2dock-lite "$@"; }
   d2d animate-icons true; d2d animation-magnify 0.55; d2d animation-spread 0.6; d2d animation-rise 0.2
   d2d open-app-animation true; d2d animation-bounce-height 0.75; d2d blur-background true
+  d2d lamp-app-animation true   # Magic Lamp minimize goes into the app's own dock icon, like macOS
   # a dot under running apps; the dock steps aside when a window reaches it and comes back
   # when the pointer pushes against the bottom edge, so clicks near a window bottom never hit it
   d2d running-indicator-style 2; d2d running-indicator-size 2
