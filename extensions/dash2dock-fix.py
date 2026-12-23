@@ -14,6 +14,8 @@
    like macOS, instead of one spot at the screen edge, and lands on the icon itself (the dock
    aimed beside it because of a doubled offset). phase5-tahoe.sh turns this on; the fix lets
    the setting take effect at once instead of after the next log in.
+6. Smoother dock on high refresh screens: the zoom wave and bounce update at the screen's refresh
+   rate (for example 180 or 240 Hz) instead of a fixed 66 frames a second.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
 GNOME Shell loads the new code at the next log in.
@@ -128,6 +130,19 @@ PATCHES = {
     let w = dashIcon.width || 0;"""),
     ],
     "extension.js": [
+        ("""    this.animationInterval =
+      ANIM_INTERVAL + (this.animation_fps || 0) * ANIM_INTERVAL_PAD;""",
+         """    // ubuntu-macos-setup fix: animate at the screen's refresh rate (5 ms at 180 Hz, 4 ms at
+    // 240 Hz) instead of a fixed 15 ms (66 fps); motion is scaled by the frame time, so the speed
+    // stays the same and only gets smoother. The timer runs only while the dock animates.
+    let hz = 60;
+    try {
+      const views = global.stage.peek_stage_views();
+      if (views && views.length) hz = Math.max(...views.map((v) => v.get_refresh_rate()));
+    } catch (e) {}
+    const frame = Math.max(4, Math.min(ANIM_INTERVAL, Math.floor(1000 / hz)));
+    this.animationInterval =
+      frame + (this.animation_fps || 0) * ANIM_INTERVAL_PAD;"""),
         ("""        case 'lamp-app-animation': {
           this.integrations.hookCompiz();""",
          """        case 'lamp-app-animation': {
