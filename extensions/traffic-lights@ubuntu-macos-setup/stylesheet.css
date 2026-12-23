@@ -1,0 +1,26 @@
+/* macOS window buttons: 12 px circles, 8 px apart */
+.tl-box { spacing: 8px; }
+.tl-button {
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  min-height: 12px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  font-size: 10px;
+  font-weight: bold;
+  color: transparent;
+}
+.tl-close { background-color: #ff5f57; }
+.tl-min { background-color: #febc2e; }
+.tl-max { background-color: #28c840; }
+.tl-box:hover .tl-button { color: rgba(0, 0, 0, 0.55); }
+.tl-close:active { background-color: #bf4942; }
+.tl-min:active { background-color: #bf8e22; }
+.tl-max:active { background-color: #1d9730; }
+/* window in the background: grey, like macOS */
+.tl-box:backdrop .tl-button { background-color: rgba(128, 128, 128, 0.45); border-color: rgba(0, 0, 0, 0.12); }
+.tl-box:backdrop:hover .tl-close { background-color: #ff5f57; }
+.tl-box:backdrop:hover .tl-min { background-color: #febc2e; }
+.tl-box:backdrop:hover .tl-max { background-color: #28c840; }

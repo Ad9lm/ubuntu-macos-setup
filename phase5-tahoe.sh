@@ -96,8 +96,13 @@ gext -F enable "$DI" >/dev/null 2>&1 && ok "Dynamic Island installed" || warn "D
 
 echo "== iPhone Control Center look for the top-right menu =="
 CC=control-center@ubuntu-macos-setup
-rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,metadata.json,stylesheet.css} "$EXT/$CC/"
+rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,liquidGlass.js,metadata.json,stylesheet.css} "$EXT/$CC/"
 gext -F enable "$CC" >/dev/null 2>&1 && ok "Control Center style installed" || warn "Control Center: enable it after logging in"
+
+echo "== macOS window buttons for apps that draw their own title bar (Claude) =="
+TL=traffic-lights@ubuntu-macos-setup
+rm -rf "$EXT/$TL" && mkdir -p "$EXT/$TL" && cp "$D/extensions/$TL/"{extension.js,metadata.json,stylesheet.css} "$EXT/$TL/"
+gext -F enable "$TL" >/dev/null 2>&1 && ok "window buttons installed" || warn "window buttons: enable them after logging in"
 
 echo "== iPhone-style Settings (coloured icons, glass groups, green switches) =="
 bash "$D/ios-settings/install.sh" && ok "iPhone-style Settings on (switch in Liquid Glass)"

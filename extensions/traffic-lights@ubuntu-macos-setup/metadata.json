@@ -1,0 +1,7 @@
+{
+  "uuid": "traffic-lights@ubuntu-macos-setup",
+  "name": "macOS Window Buttons for Self-Drawn Apps",
+  "description": "Adds macOS-style close, minimize and zoom buttons to the top-left corner of apps that draw their own title bar (such as the Claude desktop app), without changing the apps.",
+  "shell-version": ["48", "49", "50"],
+  "url": "https://github.com/Ad9lm/ubuntu-macos-setup"
+}
