@@ -10,6 +10,9 @@ import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
+
+const SHELL_MAJOR = parseInt(Config.PACKAGE_VERSION.split('.')[0]);
 
 // Window classes that get the buttons, and where they sit (logical pixels from the top-left).
 // The Claude app already draws its own grey close/minimize/maximize icons on the left (it follows
@@ -32,19 +35,12 @@ function isMaximized(win) {
 }
 
 function toggleMaximize(win) {
-    if (isMaximized(win)) {
-        try {
-            win.unmaximize(Meta.MaximizeFlags.BOTH);
-        } catch (e) {
-            win.unmaximize();
-        }
-    } else {
-        try {
-            win.maximize(Meta.MaximizeFlags.BOTH);
-        } catch (e) {
-            win.maximize();
-        }
-    }
+    // GNOME 49+ takes no direction argument; older versions need BOTH
+    const both = SHELL_MAJOR < 49 ? [Meta.MaximizeFlags.BOTH] : [];
+    if (isMaximized(win))
+        win.unmaximize(...both);
+    else
+        win.maximize(...both);
 }
 
 class Buttons {

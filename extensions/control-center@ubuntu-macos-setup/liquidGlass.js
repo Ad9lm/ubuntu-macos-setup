@@ -138,10 +138,11 @@ function extensionEnabled(uuid) {
 // A menu row with a label and a slider (0..1)
 const SliderItem = GObject.registerClass(
 class SliderItem extends PopupMenu.PopupBaseMenuItem {
-    constructor(label, value, onChange) {
+    constructor(label, value, onChange, ends = null) {
         super({activate: false, style_class: 'liquid-glass-slider-item'});
-        const box = new St.BoxLayout({vertical: true, x_expand: true, style: 'spacing: 6px;'});
-        box.add_child(new St.Label({text: label, style: 'font-weight: 600;'}));
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 6px;'});
+        this.label = new St.Label({text: label, style: 'font-weight: 600;'});
+        box.add_child(this.label);
         this.slider = new Slider(Math.min(Math.max(value, 0), 1));
         this.slider.x_expand = true;
         this._onChange = onChange;
@@ -150,6 +151,12 @@ class SliderItem extends PopupMenu.PopupBaseMenuItem {
                 this._onChange(this.slider.value);
         });
         box.add_child(this.slider);
+        if (ends) {                     // names under both ends of the slider
+            const row = new St.BoxLayout({x_expand: true, style_class: 'liquid-glass-slider-ends'});
+            row.add_child(new St.Label({text: ends[0], x_expand: true}));
+            row.add_child(new St.Label({text: ends[1]}));
+            box.add_child(row);
+        }
         this.add_child(box);
     }
 
@@ -188,25 +195,34 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
         this._presetItems = {};
         const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false,
             style_class: 'liquid-glass-presets-item'});
-        const seg = new St.BoxLayout({style_class: 'liquid-glass-presets', x_expand: true});
-        const SHORT = {'Liquid Glass': 'Glass', 'Maximum': 'Max'};
-        for (const name of Object.keys(PRESETS)) {
-            const b = new St.Button({label: SHORT[name] ?? name, style_class: 'liquid-glass-preset',
-                x_expand: true, can_focus: true, toggle_mode: false});
-            b.connect('clicked', () => this._applyPreset(name));
-            seg.add_child(b);
-            this._presetItems[name] = b;
+        // full names on two rows: Tinted / Normal / Frosted, then Liquid Glass / Maximum
+        const rows = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true,
+            style: 'spacing: 6px;'});
+        const names = Object.keys(PRESETS);
+        for (const group of [names.slice(0, 3), names.slice(3)]) {
+            const seg = new St.BoxLayout({style_class: 'liquid-glass-presets', x_expand: true});
+            for (const name of group) {
+                const b = new St.Button({style_class: 'liquid-glass-preset', x_expand: true,
+                    can_focus: true, toggle_mode: false});
+                const l = new St.Label({text: name, x_align: Clutter.ActorAlign.CENTER});
+                l.clutter_text.ellipsize = 0;   // never cut the name
+                b.set_child(l);
+                b.connect('clicked', () => this._applyPreset(name));
+                seg.add_child(b);
+                this._presetItems[name] = b;
+            }
+            rows.add_child(seg);
         }
-        row.add_child(seg);
+        row.add_child(rows);
         this.menu.addMenuItem(row);
 
         // one Transparency slider, like iOS 27
-        this._transparency = new SliderItem('Transparency  (Tinted → Clear)',
+        this._transparency = new SliderItem('Transparency',
             sliderPosition(getPipelineParam(this.root, 'pipeline_default', 'dual_kawase_blur', 'brightness', 0.6)),
             v => {
                 const [p, nearest] = blend(v);
                 this._apply(p, nearest, false);
-            });
+            }, ['Tinted', 'Clear']);
         this.menu.addMenuItem(this._transparency);
 
         // app windows
@@ -312,6 +328,8 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
     _sync() {
         this.checked = this._preset !== 'Normal';
         this.subtitle = this._preset;
+        if (this._transparency)
+            this._transparency.label.text = `Transparency: ${this._preset}`;
         for (const [name, b] of Object.entries(this._presetItems ?? {})) {
             if (name === this._preset)
                 b.add_style_pseudo_class('checked');

@@ -214,3 +214,4 @@
   min-width: 5px;
 }
 .liquid-glass-scroll StScrollBar StButton#vhandle:hover { background-color: rgba(255, 255, 255, 0.75); }
+.liquid-glass-slider-ends { font-size: 0.8em; color: rgba(255, 255, 255, 0.55); }
