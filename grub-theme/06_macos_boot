@@ -1,0 +1,33 @@
+#!/bin/sh
+# ubuntu-macos-setup: the two boot picker choices, Linux and Windows, written before the
+# normal entries. Installed to /etc/grub.d by grub-theme/install.sh.
+# The normal Ubuntu entries, Advanced options and UEFI settings still follow below them:
+# the theme shows two rows, press the Down arrow past Windows to reach them.
+set -e
+
+# Linux: the first entry 10_linux writes (same kernel, options and graphics setup), renamed
+if [ -x /etc/grub.d/10_linux ]; then
+  /etc/grub.d/10_linux 2>/dev/null | awk '
+    done { next }
+    /^menuentry / {
+      inentry = 1
+      sub(/^menuentry \047[^\047]*\047/, "menuentry \047Linux\047 --class linux")
+      gsub(/gnulinux-simple-/, "macos-linux-")
+    }
+    { print }
+    inentry && /^}/ { done = 1 }'
+fi
+
+# Windows: its boot manager on the EFI partition mounted at /boot/efi (the main Windows disk)
+ESP=/boot/efi
+if [ -f "$ESP/EFI/Microsoft/Boot/bootmgfw.efi" ]; then
+  uuid=$(grub-probe --target=fs_uuid "$ESP" 2>/dev/null || findmnt -no UUID "$ESP")
+  cat <<EOF
+menuentry 'Windows' --class windows --class os \$menuentry_id_option 'macos-windows' {
+	insmod part_gpt
+	insmod fat
+	search --no-floppy --fs-uuid --set=root $uuid
+	chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+}
+EOF
+fi
