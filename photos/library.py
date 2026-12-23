@@ -527,6 +527,7 @@ class Thumbnailer:
         self.pending = set()
         self.later = collections.deque()        # background: (item_id, path, kind, mtime)
         self.later_ids = set()
+        self.quiet_until = 0.0
         self.cond = threading.Condition()
         for _ in range(workers):
             threading.Thread(target=self._worker, daemon=True).start()
@@ -547,6 +548,10 @@ class Thumbnailer:
             self.pending.add(item_id)
             self.queue.append((item_id, path, kind, mtime, callback, wanted))
             self.cond.notify_all()
+
+    def hold_background(self, seconds=0.6):
+        """The user is scrolling: background thumbnails wait a moment."""
+        self.quiet_until = time.monotonic() + seconds
 
     def prefill(self, jobs):
         """jobs: (item_id, path, kind, mtime), most wanted first. Thumbnails already made are skipped."""
@@ -585,8 +590,10 @@ class Thumbnailer:
             pass
         while True:
             with self.cond:
-                while not self.later or self.queue:
-                    self.cond.wait(timeout=0.5)
+                # wait while cells on screen need thumbnails or the user is scrolling: Python
+                # threads share one lock, so background work would make scrolling stutter
+                while not self.later or self.queue or time.monotonic() < self.quiet_until:
+                    self.cond.wait(timeout=0.3)
                 item_id, path, kind, mtime = self.later.popleft()
                 self.later_ids.discard(item_id)
                 if item_id in self.pending:
@@ -742,3 +749,133 @@ class Scanner:
                 continue
             db.execute("DELETE FROM album_items WHERE item_id=?", (r["id"],))
             db.execute("DELETE FROM items WHERE id=?", (r["id"],))
+
+
+# ------------------------------------------------------------------ copies and clips
+# These only ever write new files; the originals are read, never changed or moved.
+STRIP_CACHE = os.path.join(GLib.get_user_cache_dir(), "macos-photos", "strip")
+
+
+def unique_path(folder, name):
+    """A free file name in folder, the macOS way: "IMG_1.JPG", "IMG_1 2.JPG", "IMG_1 3.JPG"…"""
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(folder, name), 2
+    while os.path.lexists(path):
+        path = os.path.join(folder, f"{stem} {n}{ext}")
+        n += 1
+    return path
+
+
+def copy_files(paths, folder, progress=None):
+    """Copy files into folder under free names, keeping their dates. Returns (copied, failed)."""
+    from gi.repository import Gio
+    copied, failed = [], []
+    for i, src in enumerate(paths):
+        if progress:
+            progress(i, len(paths))
+        try:
+            dst = unique_path(folder, os.path.basename(src))
+            Gio.File.new_for_path(src).copy(Gio.File.new_for_path(dst),
+                                            Gio.FileCopyFlags.ALL_METADATA | Gio.FileCopyFlags.NOFOLLOW_SYMLINKS,
+                                            None, None, None)
+            copied.append(dst)
+        except GLib.Error:
+            failed.append(src)
+    return copied, failed
+
+
+def video_frame(path, mtime, t, height=112):
+    """One small JPEG frame of a video at t seconds (for the trim filmstrip), cached on disk."""
+    if not FFMPEG:
+        return None
+    key = hashlib.sha1(f"{path}\0{mtime}\0{t:.2f}\0{height}".encode()).hexdigest()
+    out = os.path.join(STRIP_CACHE, key + ".jpg")
+    if os.path.exists(out):
+        return out
+    os.makedirs(STRIP_CACHE, exist_ok=True)
+    tmp = out + ".part"
+    try:
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", f"{max(0, t):.3f}", "-i", path, "-frames:v", "1",
+                        "-vf", f"scale=-2:{height}", "-q:v", "5", "-f", "image2", tmp],
+                       capture_output=True, timeout=30, check=False)
+        if os.path.getsize(tmp) > 0:
+            os.replace(tmp, out)
+            return out
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    return None
+
+
+def _duration(path):
+    try:
+        out = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=60, check=False).stdout
+        return float(out.strip() or 0)
+    except (OSError, ValueError, subprocess.TimeoutExpired, TypeError):
+        return 0.0
+
+
+MUXERS = {"mp4": "mp4", "m4v": "mp4", "mov": "mov", "3gp": "3gp", "mkv": "matroska", "webm": "webm",
+          "avi": "avi", "mts": "mpegts", "m2ts": "mpegts"}
+
+
+def trim_video(src, start, end, folder=None):
+    """Save the part start..end (seconds) of a video as a new file next to it (or in folder).
+
+    MP4/MOV clips are a stream copy (fast, no quality loss): an edit list hides the frames
+    before the cut, so the clip still starts exactly there. Other formats, or a copy that
+    fails, are encoded again as H.264 MP4. The original file is never touched.
+    Returns the new file's path, or raises RuntimeError."""
+    if not FFMPEG:
+        raise RuntimeError("ffmpeg is not installed")
+    folder = folder or os.path.dirname(src)
+    stem, ext = os.path.splitext(os.path.basename(src))
+    kind = ext.lower().lstrip(".")
+    length = max(0.1, end - start)
+    # MKV/WebM stream copies do not always start where asked, so those are encoded again
+    copy = kind in ("mp4", "m4v", "mov", "3gp")
+    if not copy:
+        ext, kind = ".mp4", "mp4"
+    dst = unique_path(folder, f"{stem} (Trimmed){ext}")
+    tmp = os.path.join(folder, f".{os.path.basename(dst)}.part")     # hidden from the scanner until done
+    head = [FFMPEG, "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", src, "-t", f"{length:.3f}",
+            "-map_metadata", "0"]
+    tail = ["-f", MUXERS[kind], tmp]
+    attempts = []
+    if copy:
+        # main picture and sound only: iPhone spatial-audio and metadata tracks make files
+        # that GStreamer players refuse (HDR and rotation live in the video track and are kept)
+        attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"])
+    attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
+    if not copy:
+        tail = ["-f", "mp4", tmp]
+    err = ""
+    try:
+        for extra in attempts:
+            if extra[-1] == "+faststart" and copy:      # last resort for a copy: encode as MP4 instead
+                dst = unique_path(folder, f"{stem} (Trimmed).mp4")
+                tmp = os.path.join(folder, f".{os.path.basename(dst)}.part")
+                tail = ["-f", "mp4", tmp]
+            r = subprocess.run(head + extra + tail, capture_output=True, text=True, timeout=3600, check=False)
+            if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0 \
+                    and abs(_duration(tmp) - length) < 1.0:
+                st = os.stat(src)
+                os.utime(tmp, (st.st_atime, st.st_mtime))    # sorts next to the original
+                os.replace(tmp, dst)
+                return dst
+            err = (r.stderr or "").strip().splitlines()[-1:] or ["ffmpeg failed"]
+            err = err[0]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        err = str(e)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    raise RuntimeError(err)

@@ -7,6 +7,8 @@ Years, Months and All Photos, with Favorites, Videos, Selfies, Live Photos,
 Panoramas, Screenshots, RAW, Hidden, Recently Deleted and your own albums.
 Videos play inside the app, on the Intel GPU.
 """
+import collections
+import math
 import os
 import sys
 import threading
@@ -15,14 +17,17 @@ from datetime import datetime
 
 # Hybrid laptops: decode video on the GPU that drives the screen (see phase5-tahoe.sh)
 os.environ.setdefault("GST_PLUGIN_FEATURE_RANK",
-                      "nvh264dec:NONE,nvh265dec:NONE,nvav1dec:NONE,nvvp8dec:NONE,nvvp9dec:NONE,nvjpegdec:NONE")
+                      "nvh264dec:NONE,nvh265dec:NONE,nvav1dec:NONE,nvvp8dec:NONE,nvvp9dec:NONE,nvmpegvideodec:NONE,"
+                      "nvjpegdec:NONE")
 
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk  # noqa: E402
+gi.require_version("Gsk", "4.0")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gsk, Gtk  # noqa: E402
 
 try:
     gi.require_version("Gst", "1.0")
@@ -34,6 +39,10 @@ except (ValueError, ImportError):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import library as lib  # noqa: E402
+
+# Thumbnail threads share Python's one lock with the UI: hand it back every 1 ms, not 5 ms,
+# so a frame is never kept waiting behind them (smooth scrolling at 120-165 Hz)
+sys.setswitchinterval(0.001)
 
 APP_ID = "io.github.ubuntu_macos_setup.Photos"
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -63,6 +72,9 @@ flowbox.ph-cards > flowboxchild { padding: 6px; border-radius: 16px; }
 .ph-live { background: rgba(0,0,0,.35); color: white; border-radius: 6px; padding: 2px 8px;
            font-size: 11px; font-weight: 700; }
 .ph-heading { font-size: 22px; font-weight: 800; }
+.ph-speed { font-weight: 700; min-width: 44px; }
+.ph-edit { border-radius: 18px; padding: 10px 14px; }
+.ph-edit .ph-trim-time { font-weight: 600; }
 """
 
 
@@ -151,6 +163,8 @@ class Window(Adw.ApplicationWindow):
         self.db = lib.connect()
         self.thumbs = lib.Thumbnailer()
         self.textures = {}            # item id -> Gdk.Texture (small LRU)
+        self.full_cache = collections.OrderedDict()   # item id -> full-size Gdk.Texture (viewer)
+        self.preloading = set()
         self.waiting = {}             # item id -> [Gtk.Picture] waiting for a thumbnail
         self.cell_size = 180
         self.mode = "all"             # years | months | all
@@ -264,7 +278,7 @@ class Window(Adw.ApplicationWindow):
         self.filter = Gtk.CustomFilter.new(self._search_match)
         self.filtered = Gtk.FilterListModel(model=self.items, filter=self.filter)
         self.selection = Gtk.MultiSelection(model=self.filtered)
-        self.grid = Gtk.GridView(model=self.selection, max_columns=40, min_columns=2, enable_rubberband=True,
+        self.grid = Gtk.GridView(model=self.selection, max_columns=8, min_columns=2, enable_rubberband=True,
                                  css_classes=["ph-grid"])
         self.grid.set_factory(self._cell_factory())
         self.grid.connect("activate", self.on_grid_activate)
@@ -279,6 +293,7 @@ class Window(Adw.ApplicationWindow):
         self.grid.add_controller(keys)
         self.grid_scroll = Gtk.ScrolledWindow(child=self.grid, vexpand=True)
         self.grid_scroll.get_vadjustment().connect("value-changed", self.on_grid_scrolled)
+        self.grid_scroll.get_hadjustment().connect("changed", lambda *_: self._fit_columns())
 
         self.footer = Gtk.Label(css_classes=["ph-footer"])
         grid_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -382,9 +397,15 @@ class Window(Adw.ApplicationWindow):
 
     def _remember(self, item_id, tex):
         self.textures[item_id] = tex
-        if len(self.textures) > 350:          # ~0.5 MB each
-            for k in list(self.textures)[:100]:
+        if len(self.textures) > 800:          # ~0.5 MB each: ~400 MB at most
+            for k in list(self.textures)[:150]:
                 del self.textures[k]
+
+    def remember_full(self, item_id, tex):
+        self.full_cache[item_id] = tex
+        self.full_cache.move_to_end(item_id)
+        while len(self.full_cache) > 8:         # up to ~8 screen-sized photos (~20 MB each)
+            self.full_cache.popitem(last=False)
 
     def _thumb_ready(self, item_id, px):
         pics = self.waiting.pop(item_id, [])
@@ -416,6 +437,10 @@ class Window(Adw.ApplicationWindow):
             args = args + [start, end]
         order = "deleted_at DESC" if self.section == ("smart", "deleted") else "taken ASC, id ASC"
         rows = self.db.execute(f"SELECT * FROM items WHERE {where} ORDER BY {order}", args).fetchall()
+        key = (self.section, self.year_filter, [tuple(r) for r in rows])
+        if keep_scroll and key == getattr(self, "_shown", None):
+            return          # nothing changed (e.g. a rescan found nothing new): keep every cell as it is
+        self._shown = key
         vadj = self.grid_scroll.get_vadjustment()
         pos = vadj.get_value()
         at_end = self.items.get_n_items() == 0 or self._near_end()
@@ -556,8 +581,8 @@ class Window(Adw.ApplicationWindow):
 
     # ================================================================ events
     def on_sidebar_selected(self, _lb, row):
-        if row is None:
-            return
+        if row is None or (row.key == self.section and self.items.get_n_items()):
+            return          # presenting the window selects the same row again: nothing to do
         self.section = row.key
         self.year_filter = None
         title = row.get_child().get_last_child().get_label()
@@ -567,8 +592,22 @@ class Window(Adw.ApplicationWindow):
             self.mode = "all"
         else:
             self.mode = self.modes.get_active_name() or "all"
-        self.reload()
         self.split.set_show_content(True)
+        if self.grid.get_width() == 0:
+            # Before the grid has a size it would build ~1,300 cells and ask for all their
+            # thumbnails; load on the first frame after it is laid out, so only what shows is made.
+            if not getattr(self, "_load_waiting", False):
+                self._load_waiting = True
+                self.grid.add_tick_callback(self._first_load)
+            return
+        self.reload()
+
+    def _first_load(self, grid, _clock):
+        if grid.get_width() == 0:
+            return True
+        self._load_waiting = False
+        self.reload()
+        return False
 
     def on_mode_changed(self, *_):
         self.mode = self.modes.get_active_name() or "all"
@@ -581,10 +620,22 @@ class Window(Adw.ApplicationWindow):
         if abs(size - self.cell_size) < 10:
             return
         self.cell_size = size
+        self._fit_columns()
         self.grid.set_factory(self._cell_factory())
+
+    def _fit_columns(self):
+        """GridView keeps about max_columns × 30 cells alive (each one asks for its thumbnail),
+        so max_columns is kept to what really fits: 5 columns → ~150 cells, not 1,281."""
+        width = self.grid_scroll.get_hadjustment().get_page_size() or self.grid_scroll.get_width()
+        if width <= 0:
+            return
+        cols = max(2, int(width) // max(1, self.cell_size - 4))
+        if cols != self.grid.get_max_columns():
+            self.grid.set_max_columns(cols)
 
     def on_grid_scrolled(self, *_):
         """Show the date range of what is on screen in the title, like macOS."""
+        self.thumbs.hold_background()
         n = self.filtered.get_n_items()
         if n == 0 or self.stack.get_visible_child_name() != "all":
             self.title.set_subtitle("")
@@ -645,6 +696,9 @@ class Window(Adw.ApplicationWindow):
         if keyval == Gdk.KEY_space:
             self.open_viewer(self.selection.get_selection().get_nth(0))
             return True
+        if keyval in (Gdk.KEY_c, Gdk.KEY_C) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.copy_to_clipboard(items)
+            return True
         return False
 
     def on_grid_right_click(self, gesture, _n, x, y):
@@ -687,6 +741,10 @@ class Window(Adw.ApplicationWindow):
                 menu.append("Remove from Album", "win.album-remove")
             hidden = all(i.hidden for i in items)
             menu.append("Unhide" if hidden else "Hide", "win.hide")
+            sc = Gio.Menu()
+            sc.append("Copy", "win.copy")
+            sc.append("Copy to…", "win.copy-to")
+            menu.append_section(None, sc)
             if len(items) == 1:
                 s2 = Gio.Menu()
                 s2.append("Open With…", "win.open-with")
@@ -704,8 +762,14 @@ class Window(Adw.ApplicationWindow):
         rect = Gdk.Rectangle()
         rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
         pop.set_pointing_to(rect)
-        pop.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        pop.connect("closed", lambda p: (GLib.idle_add(p.unparent),
+                                         GLib.timeout_add(300, self._forget_menu_items, items)))
         pop.popup()
+
+    def _forget_menu_items(self, items):
+        if getattr(self, "_menu_items", None) is items:     # the menu closed without an action
+            self._menu_items = None
+        return False
 
     def album_menu(self, widget, album_id, name):
         menu = Gio.Menu()
@@ -736,6 +800,8 @@ class Window(Adw.ApplicationWindow):
         add("open-with", lambda *_: self.open_with(items()[0]))
         add("show-in-files", lambda *_: self.show_in_files(items()[0]))
         add("wallpaper", lambda *_: self.set_wallpaper(items()[0]))
+        add("copy", lambda *_: self.copy_to_clipboard(items()))
+        add("copy-to", lambda *_: self.copy_to(items()))
         add("rescan", lambda *_: self.scanner.start())
         add("folders", lambda *_: self.show_folders())
         add("about", lambda *_: Adw.AboutDialog(application_name="Photos", application_icon="photos",
@@ -745,6 +811,7 @@ class Window(Adw.ApplicationWindow):
         app = self.get_application()
         app.set_accels_for_action("win.rescan", ["<Control>r"])
         app.set_accels_for_action("win.album-new", ["<Control><Shift>n"])
+        app.set_accels_for_action("win.copy-to", ["<Control><Shift>e"])
 
     def _update(self, items, sql, args=()):
         ids = [i.id for i in items]
@@ -875,10 +942,77 @@ class Window(Adw.ApplicationWindow):
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=2))
 
+    # ================================================================ copy out
+    @staticmethod
+    def _files_of(items):
+        """The files behind the items, with a Live Photo's video next to its photo."""
+        paths = []
+        for it in items:
+            for p in (it.path, it.live_video):
+                if p and p not in paths and os.path.exists(p):
+                    paths.append(p)
+        return paths
+
+    def copy_to_clipboard(self, items):
+        self._menu_items = None
+        paths = self._files_of(items)
+        if not paths:
+            return
+        files = [Gio.File.new_for_path(p) for p in paths]
+        gnome = ("copy\n" + "\n".join(f.get_uri() for f in files)).encode()
+        self.get_clipboard().set_content(Gdk.ContentProvider.new_union([
+            Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list(files)),
+            Gdk.ContentProvider.new_for_bytes("x-special/gnome-copied-files", GLib.Bytes.new(gnome))]))
+        n = len(items)
+        self.toast(f"Copied {n} item{'s' if n != 1 else ''}: paste in Files")
+
+    def copy_to(self, items):
+        """Copy the original files into a folder the user picks; the library is not changed."""
+        self._menu_items = None
+        paths = self._files_of(items)
+        if not paths:
+            return
+        n = len(items)
+        fd = Gtk.FileDialog(title=f"Copy {n} Item{'s' if n != 1 else ''} to Folder", accept_label="Copy")
+        last = getattr(self, "_copy_folder", None) or GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+        if last and os.path.isdir(last):
+            fd.set_initial_folder(Gio.File.new_for_path(last))
+
+        def chosen(dlg, res):
+            try:
+                folder = dlg.select_folder_finish(res).get_path()
+            except GLib.Error:
+                return
+            if not folder:
+                return
+            self._copy_folder = folder
+
+            def progress(i, total):
+                GLib.idle_add(self.status.set_label, f"Copying {i + 1:,} of {total:,}…")
+
+            def work():
+                copied, failed = lib.copy_files(paths, folder, progress)
+                GLib.idle_add(finished, copied, failed)
+
+            def finished(copied, failed):
+                self.status.set_label("")
+                name = os.path.basename(folder.rstrip("/")) or folder
+                text = f"Copied {len(copied)} file{'s' if len(copied) != 1 else ''} to “{name}”"
+                if failed:
+                    text += f" ({len(failed)} could not be copied)"
+                t = Adw.Toast(title=text, button_label="Show", timeout=4)
+                t.connect("button-clicked", lambda *_: Gtk.FileLauncher(
+                    file=Gio.File.new_for_path(copied[0] if copied else folder)).open_containing_folder(self, None, None))
+                self.toasts.add_toast(t)
+                return False
+            threading.Thread(target=work, daemon=True).start()
+        fd.select_folder(self, None, chosen)
+
     def show_shortcuts(self):
         rows = [("Open photo", "Double-click / Space"), ("Next / previous", "→ / ←"), ("Favorite", "."),
                 ("Info", "i"), ("Delete", "Delete"), ("Back to library", "Esc"), ("Play / pause video", "Space"),
-                ("Zoom photo", "Ctrl + scroll / double-click"), ("Look for new photos", "Ctrl+R"),
+                ("Zoom photo", "Ctrl + scroll / double-click"), ("Copy (paste in Files)", "Ctrl+C"),
+                ("Copy to a folder", "Ctrl+Shift+E"), ("Trim video", "Edit"), ("Look for new photos", "Ctrl+R"),
                 ("New album", "Ctrl+Shift+N")]
         d = Adw.PreferencesDialog(title="Keyboard Shortcuts")
         page = Adw.PreferencesPage()
@@ -990,6 +1124,155 @@ class Window(Adw.ApplicationWindow):
                 self.thumbs.request(it.id, it.path, it.kind, it.mtime, self._thumb_ready, self._thumb_wanted)
 
 
+SPEEDS = ("0.5", "1", "1.25", "1.5", "2")
+MIN_CLIP = 0.5                    # shortest clip the trim handles allow, in seconds
+
+
+def _rgba(r, g, b, a=1.0):
+    c = Gdk.RGBA()
+    c.red, c.green, c.blue, c.alpha = r, g, b, a
+    return c
+
+
+def _grect(x, y, w, h):
+    r = Graphene.Rect()          # keep the object: init() returns a borrowed pointer
+    r.init(x, y, w, h)
+    return r
+
+
+def _rounded(rect, radius):
+    rr = Gsk.RoundedRect()
+    rr.init_from_rect(rect, radius)
+    return rr
+
+
+class _TrimArea(Gtk.Widget):
+    """Drawn with GtkSnapshot (no cairo bindings needed); the bar does the drawing."""
+    __gtype_name__ = "PhTrimArea"
+
+    def __init__(self, bar):
+        super().__init__(hexpand=True, vexpand=True)
+        self.bar = bar
+
+    def do_snapshot(self, snap):
+        self.bar.draw(snap, self.get_width(), self.get_height())
+
+
+class TrimBar(Gtk.Overlay):
+    """Filmstrip with a yellow frame whose ends are dragged to trim, like Photos on a Mac.
+    Dragging inside the frame moves the white playhead."""
+    HW = 16                       # width of a handle
+
+    def __init__(self, on_handle, on_scrub, on_release):
+        super().__init__(hexpand=True, height_request=58, overflow=Gtk.Overflow.HIDDEN)
+        self.on_handle, self.on_scrub, self.on_release = on_handle, on_scrub, on_release
+        self.strip = Gtk.Box(homogeneous=True, margin_start=self.HW, margin_end=self.HW, margin_top=4,
+                             margin_bottom=4, overflow=Gtk.Overflow.HIDDEN)
+        self.set_child(self.strip)
+        self.area = _TrimArea(self)
+        self.add_overlay(self.area)
+        self.duration, self.start, self.end, self.pos = 1.0, 0.0, 1.0, 0.0
+        self.grab = None
+        self.frames = []
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._begin)
+        drag.connect("drag-update", self._update)
+        drag.connect("drag-end", self._end)
+        self.area.add_controller(drag)
+        hover = Gtk.EventControllerMotion()
+        hover.connect("motion", lambda _c, x, _y: self.area.set_cursor_from_name(
+            "ew-resize" if self._handle_at(x) else "pointer"))
+        self.area.add_controller(hover)
+
+    def set_frames(self, count):
+        while (c := self.strip.get_first_child()) is not None:
+            self.strip.remove(c)
+        self.frames = [Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True, hexpand=True)
+                       for _ in range(count)]
+        for f in self.frames:
+            self.strip.append(f)
+
+    def x_of(self, t):
+        w = max(1, self.get_width() - 2 * self.HW)
+        return self.HW + w * min(1, max(0, t / max(0.001, self.duration)))
+
+    def t_of(self, x):
+        w = max(1, self.get_width() - 2 * self.HW)
+        return min(self.duration, max(0, (x - self.HW) / w * self.duration))
+
+    def _handle_at(self, x):
+        xs, xe = self.x_of(self.start) - self.HW / 2, self.x_of(self.end) + self.HW / 2
+        ds, de = abs(x - xs), abs(x - xe)
+        if min(ds, de) > self.HW * 1.2:
+            return None
+        return "start" if ds < de or (ds == de and x < xs) else "end"
+
+    def _begin(self, _gesture, x, _y):
+        self.grab = self._handle_at(x) or "scrub"
+        self._x0 = x
+        if self.grab == "scrub":
+            self.on_scrub(min(self.end, max(self.start, self.t_of(x))))
+
+    def _update(self, _gesture, dx, _dy):
+        x = self._x0 + dx
+        if self.grab == "start":
+            self.start = max(0, min(self.t_of(x + self.HW / 2), self.end - MIN_CLIP))
+            self.on_handle(self.start)
+        elif self.grab == "end":
+            self.end = min(self.duration, max(self.t_of(x - self.HW / 2), self.start + MIN_CLIP))
+            self.on_handle(self.end)
+        elif self.grab == "scrub":
+            self.on_scrub(min(self.end, max(self.start, self.t_of(x))))
+        self.area.queue_draw()
+
+    def _end(self, *_):
+        grab, self.grab = self.grab, None
+        self.on_release(grab)
+        self.area.queue_draw()
+
+    @staticmethod
+    def _rect(snap, color, x, y, w, h):
+        if w > 0 and h > 0:
+            snap.append_color(color, _grect(x, y, w, h))
+
+    @staticmethod
+    def _stroke(snap, color, x1, y1, x2, y2, width):
+        length = math.hypot(x2 - x1, y2 - y1)
+        snap.save()
+        pt = Graphene.Point()
+        pt.init((x1 + x2) / 2, (y1 + y2) / 2)
+        snap.translate(pt)
+        snap.rotate(math.degrees(math.atan2(y2 - y1, x2 - x1)))
+        box = _grect(-length / 2 - width / 2, -width / 2, length + width, width)
+        snap.push_rounded_clip(_rounded(box, width / 2))
+        snap.append_color(color, box)
+        snap.pop()
+        snap.restore()
+
+    def draw(self, snap, w, h):
+        hw = self.HW
+        xs, xe = self.x_of(self.start), self.x_of(self.end)
+        dim = _rgba(0, 0, 0, 0.6)                             # dim what is cut away
+        self._rect(snap, dim, hw, 4, xs - hw, h - 8)
+        self._rect(snap, dim, xe, 4, w - hw - xe, h - 8)
+        left, right = xs - hw, xe + hw                        # the yellow frame, with rounded corners
+        snap.push_rounded_clip(_rounded(_grect(left, 0, right - left, h), 7))
+        yellow = _rgba(1.0, 0.8, 0.0)
+        self._rect(snap, yellow, left, 0, hw, h)
+        self._rect(snap, yellow, xe, 0, hw, h)
+        self._rect(snap, yellow, xs, 0, xe - xs, 4)
+        self._rect(snap, yellow, xs, h - 4, xe - xs, 4)
+        snap.pop()
+        ink = _rgba(0, 0, 0, 0.75)                            # chevrons on the handles
+        for cx, d in ((xs - hw / 2, 1), (xe + hw / 2, -1)):
+            self._stroke(snap, ink, cx + 2.5 * d, h / 2 - 7, cx - 2.5 * d, h / 2, 2.4)
+            self._stroke(snap, ink, cx - 2.5 * d, h / 2, cx + 2.5 * d, h / 2 + 7, 2.4)
+        if self.start - 0.01 <= self.pos <= self.end + 0.01:  # playhead
+            x = min(xe - 2, max(xs + 2, self.x_of(self.pos)))
+            self._rect(snap, _rgba(0, 0, 0, 0.35), x - 2.5, 1, 5, h - 2)
+            self._rect(snap, _rgba(1, 1, 1), x - 1.5, 0, 3, h)
+
+
 class Viewer(Adw.NavigationPage):
     def __init__(self, win, items, index):
         super().__init__(title="Photo", tag="viewer")
@@ -1013,17 +1296,22 @@ class Viewer(Adw.NavigationPage):
         m.append("Show in Files", "viewer.show-in-files")
         m.append("Set as Wallpaper", "viewer.wallpaper")
         m.append("Copy", "viewer.copy")
+        m.append("Copy to…", "viewer.copy-to")
         share.set_menu_model(m)
+        self.edit_btn = Gtk.Button(label="Edit", tooltip_text="Trim this video")
+        self.edit_btn.connect("clicked", lambda *_: self.start_edit())
         self.slideshow_btn = Gtk.ToggleButton(icon_name="media-playback-start-symbolic", tooltip_text="Slideshow")
         self.slideshow_btn.connect("toggled", self.on_slideshow)
-        for w in (delete, self.info_btn, self.fav_btn, rotate, share, self.slideshow_btn):
+        for w in (self.edit_btn, delete, self.info_btn, self.fav_btn, rotate, share, self.slideshow_btn):
             hb.pack_end(w)
+        self.header_buttons = (delete, self.info_btn, self.fav_btn, rotate, share, self.slideshow_btn)
 
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, hexpand=True, vexpand=True)
         self.pic_scroll = Gtk.ScrolledWindow(child=self.picture, hexpand=True, vexpand=True)
         self.video_pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, hexpand=True, vexpand=True)
         self.video_box = Gtk.Overlay(child=self.video_pic)
         self.video_box.add_overlay(self._video_controls())
+        self.video_box.add_overlay(self._edit_controls())
         self.live_btn = Gtk.Button(label="LIVE", css_classes=["ph-live"], halign=Gtk.Align.START,
                                    valign=Gtk.Align.START, margin_start=14, margin_top=14)
         self.live_btn.connect("clicked", lambda *_: self.play_live())
@@ -1070,10 +1358,16 @@ class Viewer(Adw.NavigationPage):
         for name, fn in (("open-with", lambda *_: win.open_with(self.item)),
                          ("show-in-files", lambda *_: win.show_in_files(self.item)),
                          ("wallpaper", lambda *_: win.set_wallpaper(self.item)),
-                         ("copy", lambda *_: self.copy())):
+                         ("copy", lambda *_: self.copy()),
+                         ("copy-to", lambda *_: win.copy_to([self.item]))):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", fn)
             group.add_action(a)
+        self.rate = 1.0
+        speed = Gio.SimpleAction.new_stateful("speed", GLib.VariantType.new("s"), GLib.Variant("s", "1"))
+        speed.connect("activate", lambda _a, v: self.set_speed(float(v.get_string())))
+        group.add_action(speed)
+        self.speed_action = speed
         self.insert_action_group("viewer", group)
 
         keys = Gtk.EventControllerKey()
@@ -1108,7 +1402,7 @@ class Viewer(Adw.NavigationPage):
         swipe = Gtk.GestureSwipe(touch_only=True)    # finger swipes only, so a mouse drag pans
         swipe.connect("swipe", lambda g, vx, vy: not self.zoomed and abs(vx) > 600 and abs(vx) > abs(vy) and self.go(-1 if vx > 0 else 1))
         main.add_controller(swipe)
-        self.connect("hidden", lambda *_: (self.set_immersive(False), self.stop_video()))
+        self.connect("hidden", lambda *_: (self.set_immersive(False), self.end_edit(), self.stop_video()))
         self.connect("shown", lambda *_: self.grab_focus())
         self.set_focusable(True)
         self.show_item()
@@ -1122,6 +1416,7 @@ class Viewer(Adw.NavigationPage):
         it = self.item
         if it.kind != "video":
             self.set_immersive(False)
+        self.end_edit()
         self.stop_video()
         self.zoomed = False
         self._set_cursor(None)
@@ -1130,6 +1425,7 @@ class Viewer(Adw.NavigationPage):
         self.title.set_subtitle(datetime.fromtimestamp(it.taken or 0).strftime("%H:%M"))
         self.show_header_only()
         self.live_btn.set_visible(bool(it.live_video) and HAVE_VIDEO)
+        self.edit_btn.set_visible(it.kind == "video" and HAVE_VIDEO and lib.FFMPEG is not None)
         if it.kind == "video":
             if HAVE_VIDEO:
                 self.stack.set_visible_child_name("video")
@@ -1151,24 +1447,58 @@ class Viewer(Adw.NavigationPage):
                 self.win.thumbs.request(n.id, n.path, n.kind, n.mtime, self.win._thumb_ready)
 
     def load_full(self, it):
-        """Screen-sized copy made in another process; the texture is loaded here on the main thread."""
+        """Screen-sized copy made in another process; the texture is loaded here on the main thread.
+        Photos already preloaded (the ones next to this one) show at once."""
         self.load_serial += 1
         serial = self.load_serial
+        cache = self.win.full_cache
+        tex = cache.get(it.id)
+        if tex is not None:
+            cache.move_to_end(it.id)
+            self.picture.set_paintable(tex)
+            self.preload_neighbours()
+            return
 
         def work():
             px = lib.decode(lib.view_image(it.path, it.ext, it.mtime))
             GLib.idle_add(done, px)
 
         def done(px):
+            tex = to_texture(px)
+            if tex is not None:
+                self.win.remember_full(it.id, tex)
             if serial != self.load_serial:
                 return False
-            tex = to_texture(px)
             if tex is None:
                 print("Photos: cannot open", it.path, file=sys.stderr)
                 return False
             self.picture.set_paintable(tex)
+            self.preload_neighbours()
             return False
         threading.Thread(target=work, daemon=True).start()
+
+    def preload_neighbours(self):
+        """Get the next and previous photos ready in the background, like Photos on a Mac,
+        so the arrow keys and swipes show them at full quality straight away."""
+        for j in (self.index + 1, self.index - 1, self.index + 2):
+            if not 0 <= j < len(self.items):
+                continue
+            n = self.items[j]
+            if n.kind != "photo" or n.id in self.win.full_cache or n.id in self.win.preloading:
+                continue
+            self.win.preloading.add(n.id)
+
+            def work(n=n):
+                px = lib.decode(lib.view_image(n.path, n.ext, n.mtime))
+                GLib.idle_add(done, n, px)
+
+            def done(n, px):
+                self.win.preloading.discard(n.id)
+                tex = to_texture(px)
+                if tex is not None:
+                    self.win.remember_full(n.id, tex)
+                return False
+            threading.Thread(target=work, daemon=True).start()
 
     def fill_info(self):
         it = self.item
@@ -1249,11 +1579,26 @@ class Viewer(Adw.NavigationPage):
         self.seek.set_hexpand(True)
         self.seek.set_draw_value(False)
         self.seek_handler = self.seek.connect("change-value", self.on_seek)
+        # know when the bar is held, so playback pauses while scrubbing and the bar is not
+        # pulled back to the playing position under the pointer
+        held = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        held.connect("event", self._on_seek_event)
+        self.seek.add_controller(held)
+        self.scrubbing = False
+        self._seek_busy = False
+        self._seek_pending = None
+        speeds = Gio.Menu()
+        for sp in SPEEDS:
+            speeds.append(f"{sp}×", f"viewer.speed::{sp}")
+        menu = Gio.Menu()
+        menu.append_section("Playback Speed", speeds)
+        self.speed_btn = Gtk.MenuButton(label="1×", menu_model=menu, css_classes=["flat", "ph-speed"],
+                                        tooltip_text="Playback speed", direction=Gtk.ArrowType.UP)
         self.mute_btn = Gtk.ToggleButton(icon_name="audio-volume-high-symbolic", css_classes=["flat", "circular"])
         self.mute_btn.connect("toggled", self.on_mute)
         box = Gtk.Box(spacing=8, css_classes=["osd", "toolbar", "ph-osd"], halign=Gtk.Align.CENTER,
                       valign=Gtk.Align.END, margin_bottom=18, width_request=560)
-        for w in (self.play_btn, self.pos_label, self.seek, self.dur_label, self.mute_btn):
+        for w in (self.play_btn, self.pos_label, self.seek, self.dur_label, self.speed_btn, self.mute_btn):
             box.append(w)
         self.controls = box
         motion = Gtk.EventControllerMotion()
@@ -1261,7 +1606,7 @@ class Viewer(Adw.NavigationPage):
         self.video_box.add_controller(motion)
         click = Gtk.GestureClick()
         click.connect("released", lambda g, n, x, y: g.get_widget().pick(x, y, 0) is self.video_pic
-                      and self.set_immersive(not self.immersive))
+                      and not self.editing and self.set_immersive(not self.immersive))
         self.video_box.add_controller(click)
         return box
 
@@ -1303,7 +1648,32 @@ class Viewer(Adw.NavigationPage):
             self.controls.set_opacity(0)
         return False
 
-    def play(self, path, loop=False):
+    def _edit_controls(self):
+        """Trim bar shown by Edit: filmstrip, start/end handles, Cancel and Save as New Clip."""
+        self.editing = False
+        self.trim = TrimBar(self._on_trim_handle, self._on_trim_scrub, self._on_trim_release)
+        self.edit_play = Gtk.Button(icon_name="media-playback-start-symbolic", css_classes=["flat", "circular"],
+                                    valign=Gtk.Align.CENTER, tooltip_text="Play the clip (Space)")
+        self.edit_play.connect("clicked", lambda *_: self.toggle_play())
+        top = Gtk.Box(spacing=10)
+        top.append(self.edit_play)
+        top.append(self.trim)
+        self.trim_label = Gtk.Label(xalign=0, hexpand=True, css_classes=["numeric", "caption", "ph-trim-time"])
+        cancel = Gtk.Button(label="Cancel", css_classes=["pill"])
+        cancel.connect("clicked", lambda *_: self.end_edit())
+        self.save_clip_btn = Gtk.Button(label="Save as New Clip", css_classes=["pill", "suggested-action"])
+        self.save_clip_btn.connect("clicked", lambda *_: self.save_clip())
+        bottom = Gtk.Box(spacing=8)
+        for w in (self.trim_label, cancel, self.save_clip_btn):
+            bottom.append(w)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["osd", "ph-edit"],
+                      valign=Gtk.Align.END, margin_bottom=18, margin_start=24, margin_end=24, visible=False)
+        box.append(top)
+        box.append(bottom)
+        self.edit_bar = box
+        return box
+
+    def play(self, path, loop=False, rate=None):
         sink = Gst.ElementFactory.make("gtk4paintablesink")
         paintable = sink.get_property("paintable")
         video_sink = sink
@@ -1315,16 +1685,27 @@ class Viewer(Adw.NavigationPage):
         self.player = Gst.ElementFactory.make("playbin3") or Gst.ElementFactory.make("playbin")
         self.player.set_property("uri", Gio.File.new_for_path(path).get_uri())
         self.player.set_property("video-sink", video_sink)
+        tempo = Gst.ElementFactory.make("scaletempo")      # keeps voices natural at 0.5× and 2×
+        if tempo is not None:
+            self.player.set_property("audio-filter", tempo)
         self.player.set_property("mute", self.mute_btn.get_active())
         self.loop = loop
+        self.play_rate = self.rate if rate is None else rate
+        self._rate_pending = self.play_rate != 1.0     # applied once the video is ready
+        self._seek_busy, self._seek_pending, self.scrubbing = False, None, False
         self.video_pic.set_paintable(paintable)
         bus = self.player.get_bus()
         bus.add_signal_watch()
         self.bus_id = bus.connect("message", self.on_bus)
         self.player.set_state(Gst.State.PLAYING)
-        self.play_btn.set_icon_name("media-playback-pause-symbolic")
-        self.tick_id = GLib.timeout_add(200, self.tick)
+        self._set_play_icon(True)
+        self.tick_id = GLib.timeout_add(100, self.tick)
         self.show_controls()
+
+    def _set_play_icon(self, playing):
+        icon = "media-playback-pause-symbolic" if playing else "media-playback-start-symbolic"
+        self.play_btn.set_icon_name(icon)
+        self.edit_play.set_icon_name(icon)
 
     def stop_video(self):
         if self.player is not None:
@@ -1336,14 +1717,60 @@ class Viewer(Adw.NavigationPage):
             GLib.source_remove(self.tick_id)
             self.video_pic.set_paintable(None)
 
+    def _playing(self):
+        if self.player is None:
+            return False
+        _ret, state, pending = self.player.get_state(0)
+        return (pending if pending != Gst.State.VOID_PENDING else state) == Gst.State.PLAYING
+
+    def seek_to(self, sec):
+        """Exact seek (the very frame, not the keyframe before it). While one seek is still
+        being worked on, only the newest wanted spot is kept, so dragging stays smooth."""
+        if self.player is None:
+            return
+        if self._seek_busy:
+            self._seek_pending = sec
+            return
+        ok = self.player.seek(self.play_rate, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
+                              Gst.SeekType.SET, int(max(0, sec) * Gst.SECOND), Gst.SeekType.NONE, -1)
+        if ok:
+            self._seek_busy = True
+            self._seek_pending = None
+            self._seek_timeout = GLib.timeout_add(1500, self._seek_unstick)
+        else:
+            self._seek_pending = sec          # not ready yet: try again when it is
+
+    def _seek_unstick(self):
+        self._seek_timeout = 0
+        self._seek_done()
+        return False
+
+    def _seek_done(self):
+        if getattr(self, "_seek_timeout", 0):
+            GLib.source_remove(self._seek_timeout)
+            self._seek_timeout = 0
+        self._seek_busy = False
+        if self._seek_pending is not None:
+            self.seek_to(self._seek_pending)
+
+    def position(self):
+        ok, pos = self.player.query_position(Gst.Format.TIME) if self.player else (False, 0)
+        return pos / Gst.SECOND if ok else None
+
     def on_bus(self, _bus, msg):
-        if msg.type == Gst.MessageType.EOS:
+        if msg.type == Gst.MessageType.ASYNC_DONE:
+            if self._rate_pending:
+                self._rate_pending = False
+                self.seek_to(self._seek_pending if self._seek_pending is not None else self.position() or 0)
+            else:
+                self._seek_done()
+        elif msg.type == Gst.MessageType.EOS:
             if self.loop:
-                self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, 0)
+                self.seek_to(0)
             else:
                 self.player.set_state(Gst.State.PAUSED)
-                self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, 0)
-                self.play_btn.set_icon_name("media-playback-start-symbolic")
+                self.seek_to(self.trim.start if self.editing else 0)
+                self._set_play_icon(False)
                 self.controls.set_opacity(1)
                 if self.stack.get_visible_child_name() == "photo":  # Live Photo finished
                     self.stop_video()
@@ -1351,6 +1778,7 @@ class Viewer(Adw.NavigationPage):
         elif msg.type == Gst.MessageType.ERROR:
             err, _dbg = msg.parse_error()
             self.win.toast(f"Cannot play this video: {err.message}")
+            self.end_edit()
             self.stop_video()
             self.stack.set_visible_child_name("novideo")
 
@@ -1362,28 +1790,195 @@ class Viewer(Adw.NavigationPage):
         if ok2 and dur > 0:
             self.seek.set_range(0, dur / Gst.SECOND)
             self.dur_label.set_label(fmt_duration(dur / Gst.SECOND))
-        if ok:
+        # while the bar is held or a seek is on its way, the bar shows where the user put it
+        if ok and not self.scrubbing and not self._seek_busy and self._seek_pending is None:
+            sec = pos / Gst.SECOND
             self.seek.handler_block(self.seek_handler)
-            self.seek.set_value(pos / Gst.SECOND)
+            self.seek.set_value(sec)
             self.seek.handler_unblock(self.seek_handler)
-            self.pos_label.set_label(fmt_duration(pos / Gst.SECOND))
+            self.pos_label.set_label(fmt_duration(sec))
+            if self.editing and self.trim.grab is None:
+                if abs(self.trim.pos - sec) > 0.001:
+                    self.trim.pos = sec
+                    self.trim.area.queue_draw()
+                if sec >= self.trim.end - 0.02 and self._playing():   # stop at the end of the clip
+                    self.player.set_state(Gst.State.PAUSED)
+                    self._set_play_icon(False)
+                    self.seek_to(self.trim.start)
+                    self.trim.pos = self.trim.start
         return True
 
-    def on_seek(self, _scale, _scroll, value):
-        if self.player:
-            self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
-                                    int(max(0, value) * Gst.SECOND))
+    def _on_seek_event(self, ctl, event):
+        event = event or ctl.get_current_event()        # some PyGObject versions pass None here
+        if event is None:
+            return False
+        t = event.get_event_type()
+        if t in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.TOUCH_BEGIN) and self.player and not self.scrubbing:
+            self.scrubbing = True
+            self._resume = self._playing()
+            if self._resume:
+                self.player.set_state(Gst.State.PAUSED)     # show each frame under the pointer
+        elif t in (Gdk.EventType.BUTTON_RELEASE, Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL) \
+                and self.scrubbing:
+            self.scrubbing = False
+            if self.player:
+                self.seek_to(self.seek.get_value())
+                if self._resume:
+                    self.player.set_state(Gst.State.PLAYING)
         return False
+
+    def on_seek(self, scale, _scroll, value):
+        adj = scale.get_adjustment()
+        value = min(max(value, adj.get_lower()), adj.get_upper())
+        self.pos_label.set_label(fmt_duration(value))
+        self.seek_to(value)
+        self.show_controls()
+        return False
+
+    def set_speed(self, rate):
+        self.rate = rate
+        self.speed_action.set_state(GLib.Variant("s", f"{rate:g}"))
+        self.speed_btn.set_label(f"{rate:g}×")
+        if self.player is not None and self.item.kind == "video":
+            self.play_rate = rate
+            self.seek_to(self.position() or 0)       # a seek with the new rate, from where it is
 
     def toggle_play(self):
         if not self.player:
             if self.item.kind == "video":
                 self.play(self.item.path)
             return
-        playing = self.player.get_state(0)[1] == Gst.State.PLAYING
+        playing = self._playing()
+        if not playing and self.editing:
+            pos = self.position() or 0
+            if pos < self.trim.start or pos >= self.trim.end - 0.05:
+                self.seek_to(self.trim.start)          # play the clip from its start
         self.player.set_state(Gst.State.PAUSED if playing else Gst.State.PLAYING)
-        self.play_btn.set_icon_name("media-playback-start-symbolic" if playing else "media-playback-pause-symbolic")
+        self._set_play_icon(not playing)
         self.show_controls()
+
+    # ---------------------------------------------------------------- trim
+    def start_edit(self):
+        it = self.item
+        if it.kind != "video" or self.editing or not HAVE_VIDEO:
+            return
+        if self.player is None:
+            self.play(it.path)
+        dur = it.duration or 0
+        ok, d = self.player.query_duration(Gst.Format.TIME)
+        if ok and d > 0:
+            dur = d / Gst.SECOND
+        if dur < MIN_CLIP * 2:
+            self.win.toast("This video is too short to trim")
+            return
+        self.set_immersive(False)
+        self.editing = True
+        self.player.set_state(Gst.State.PAUSED)
+        self._set_play_icon(False)
+        self.trim.duration, self.trim.start, self.trim.end = dur, 0.0, dur
+        self.trim.pos = self.position() or 0
+        self.controls.set_visible(False)
+        self.edit_bar.set_visible(True)
+        for w in self.arrows + self.header_buttons + (self.edit_btn,):
+            w.set_visible(False)
+        self.title.set_title("Trim")
+        self.title.set_subtitle("Drag the yellow ends to choose the part to keep")
+        self._update_trim_label()
+        self._load_strip(it, dur)
+
+    def end_edit(self):
+        if not getattr(self, "editing", False):
+            return
+        self.editing = False
+        self.edit_bar.set_visible(False)
+        self.controls.set_visible(True)
+        for w in self.arrows + self.header_buttons:
+            w.set_visible(True)
+        it = self.item
+        self.edit_btn.set_visible(it.kind == "video")
+        self.title.set_title(fmt_date(it.taken, with_time=False))
+        self.title.set_subtitle(datetime.fromtimestamp(it.taken or 0).strftime("%H:%M"))
+        self.show_controls()
+
+    def _load_strip(self, it, dur):
+        count = 12
+        self.trim.set_frames(count)
+        serial = self.load_serial = self.load_serial + 1
+        times = [dur * (i + 0.5) / count for i in range(count)]
+
+        def work():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                for i, path in enumerate(pool.map(lambda t: lib.video_frame(it.path, it.mtime, t), times)):
+                    px = lib.decode(path) if path else None
+                    if px:
+                        GLib.idle_add(show, i, px)
+
+        def show(i, px):
+            if serial == self.load_serial and self.editing and i < len(self.trim.frames):
+                self.trim.frames[i].set_paintable(to_texture(px))
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_trim_label(self):
+        t = self.trim
+        self.trim_label.set_label(f"{fmt_duration(t.start)} – {fmt_duration(t.end)}   ·   "
+                                  f"{t.end - t.start:.1f} s of {fmt_duration(t.duration)}")
+
+    def _on_trim_handle(self, sec):
+        if self.player and self._playing():
+            self.player.set_state(Gst.State.PAUSED)
+            self._set_play_icon(False)
+        self.trim.pos = sec
+        self.trim.area.queue_draw()
+        self.seek_to(sec)                     # show the frame at the handle
+        self._update_trim_label()
+
+    def _on_trim_scrub(self, sec):
+        self.trim.pos = sec
+        self.trim.area.queue_draw()
+        self.seek_to(sec)
+
+    def _on_trim_release(self, grab):
+        if grab == "start" or grab == "end":
+            self.trim.pos = self.trim.start
+            self.seek_to(self.trim.start)
+        self.trim.area.queue_draw()
+        self._update_trim_label()
+
+    def save_clip(self):
+        """Save the chosen part as a new video next to the original (the original is kept as it is)."""
+        it, start, end = self.item, self.trim.start, self.trim.end
+        if start <= 0.02 and end >= self.trim.duration - 0.02:
+            self.win.toast("Drag the yellow ends first to choose the part to keep")
+            return
+        folder = os.path.dirname(it.path)
+        if not os.access(folder, os.W_OK):            # read-only drive: save in Videos instead
+            folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or os.path.expanduser("~")
+        self.save_clip_btn.set_sensitive(False)
+        self.save_clip_btn.set_label("Saving…")
+
+        def work():
+            try:
+                out, err = lib.trim_video(it.path, start, end, folder), None
+            except RuntimeError as e:
+                out, err = None, str(e)
+            GLib.idle_add(done, out, err)
+
+        def done(out, err):
+            self.save_clip_btn.set_sensitive(True)
+            self.save_clip_btn.set_label("Save as New Clip")
+            if err:
+                self.win.toast(f"Could not save the clip: {err}")
+                return False
+            self.end_edit()
+            t = Adw.Toast(title=f"Saved as a new clip: {os.path.basename(out)}", button_label="Show", timeout=5)
+            t.connect("button-clicked", lambda *_: Gtk.FileLauncher(
+                file=Gio.File.new_for_path(out)).open_containing_folder(self.win, None, None))
+            self.win.toasts.add_toast(t)
+            self.win.scanner.start()                  # the new clip joins the library
+            return False
+        threading.Thread(target=work, daemon=True).start()
 
     def on_mute(self, btn):
         btn.set_icon_name("audio-volume-muted-symbolic" if btn.get_active() else "audio-volume-high-symbolic")
@@ -1396,7 +1991,7 @@ class Viewer(Adw.NavigationPage):
             return
         self.stop_video()
         self.stack.set_visible_child_name("video")
-        self.play(it.live_video)
+        self.play(it.live_video, rate=1.0)
 
         def back():
             if self.item is it and self.player is None:
@@ -1409,6 +2004,8 @@ class Viewer(Adw.NavigationPage):
 
     # ---------------------------------------------------------------- actions
     def go(self, step):
+        if self.editing:
+            return False
         j = self.index + step
         if 0 <= j < len(self.items):
             self.index = j
@@ -1423,12 +2020,14 @@ class Viewer(Adw.NavigationPage):
             self.go(1)
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Up):
             self.go(-1)
+        elif keyval == Gdk.KEY_Escape and self.editing:
+            self.end_edit()
         elif keyval == Gdk.KEY_Escape:
             if self.immersive:
                 self.set_immersive(False)
             else:
                 self.win.nav.pop()
-        elif keyval in (Gdk.KEY_f, Gdk.KEY_F) and self.item.kind == "video":
+        elif keyval in (Gdk.KEY_f, Gdk.KEY_F) and self.item.kind == "video" and not self.editing:
             self.set_immersive(not self.immersive)
         elif keyval == Gdk.KEY_space:
             if self.item.kind == "video":
@@ -1485,9 +2084,7 @@ class Viewer(Adw.NavigationPage):
             self.picture.set_paintable(Gdk.Texture.new_for_pixbuf(pb.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE)))
 
     def copy(self):
-        f = Gio.File.new_for_path(self.item.path)
-        self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list([f])))
-        self.win.toast("Copied")
+        self.win.copy_to_clipboard([self.item])
 
     def toggle_zoom(self):
         self._zoom_target = None
