@@ -12,9 +12,11 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 // Window classes that get the buttons, and where they sit (logical pixels from the top-left).
+// The Claude app already draws its own grey close/minimize/maximize icons on the left (it follows
+// GNOME's button layout); the coloured buttons sit right on top of them and hide them.
 const APPS = ['com.anthropic.Claude', 'Claude'];
-const OFFSET_X = 14;
-const OFFSET_Y = 13;
+const OFFSET_X = 13;
+const OFFSET_Y = 14;
 
 function wantsButtons(win) {
     if (!win || win.get_window_type() !== Meta.WindowType.NORMAL)

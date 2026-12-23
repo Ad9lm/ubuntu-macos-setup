@@ -206,3 +206,11 @@
   border: 1px solid rgba(0, 0, 0, 0.25);
   border-top-color: rgba(255, 255, 255, 1);
 }
+/* the Liquid Glass list scrolls inside the screen; a thin scroll bar at the side */
+.liquid-glass-scroll .vscrollbar { padding: 2px; margin-left: 4px; }
+.liquid-glass-scroll StScrollBar StButton#vhandle {
+  background-color: rgba(255, 255, 255, 0.45);
+  border-radius: 9999px;
+  min-width: 5px;
+}
+.liquid-glass-scroll StScrollBar StButton#vhandle:hover { background-color: rgba(255, 255, 255, 0.75); }

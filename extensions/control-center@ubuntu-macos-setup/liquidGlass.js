@@ -6,6 +6,7 @@
 // It only changes settings of Blur my Shell, Dash to Dock, Dash2Dock Animated and Dynamic
 // Island, all applied live, like the app did.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -264,7 +265,48 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
             this.menu.addMenuItem(this._iosSettings);
         }
 
+        this._makeScrollable();
         this._sync();
+    }
+
+    // The list can be taller than the space left under the tile (the Control Center is tall on a
+    // 1080p-sized screen). Like the iPhone, it opens once to the bottom of the screen and the rest
+    // scrolls inside it (wheel, touchpad or the scroll bar at the side), under a fixed header.
+    _makeScrollable() {
+        const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
+        for (const child of this.menu.box.get_children()) {
+            if (child === this.menu._header)
+                continue;
+            this.menu.box.remove_child(child);
+            content.add_child(child);
+        }
+        this._scroll = new St.ScrollView({
+            style_class: 'liquid-glass-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: false,
+            x_expand: true,
+            child: content,
+        });
+        this.menu.box.add_child(this._scroll);
+        const open = this.menu.open.bind(this.menu);
+        this.menu.open = animate => {
+            this._fitToScreen();
+            open(animate);
+        };
+    }
+
+    _fitToScreen() {
+        const monitor = Main.layoutManager.findMonitorForActor(this) ?? Main.layoutManager.primaryMonitor;
+        if (!monitor || !this._scroll)
+            return;
+        const [, y] = this.get_transformed_position();
+        const [, headerH] = this.menu._header?.visible ? this.menu._header.get_preferred_height(-1) : [0, 0];
+        // what is left down to the screen's bottom edge, minus the menus' own padding
+        const avail = monitor.y + monitor.height - (y + this.height) - headerH - 76;
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        this._scroll.style = `max-height: ${Math.max(140, Math.floor(avail / scale))}px;`;
+        this._scroll.vadjustment.value = 0;
     }
 
     _sync() {

@@ -37,6 +37,18 @@ try:
 except (ValueError, ImportError):
     Gst, HAVE_VIDEO = None, False
 
+def missing_text(path):
+    """Why a file cannot be opened: on a drive that is not connected, or moved/deleted."""
+    for base in ("/run/media/", "/media/"):
+        if path.startswith(base):
+            parts = path[len(base):].split("/")
+            if len(parts) > 2:
+                drive = os.path.join(base, parts[0], parts[1])
+                if not os.path.isdir(drive):
+                    return f"This file is on the drive \u201c{parts[1]}\u201d, which is not connected."
+    return "This file was moved or deleted."
+
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import library as lib  # noqa: E402
 
@@ -1412,6 +1424,12 @@ class Viewer(Adw.NavigationPage):
         return self.items[self.index]
 
     # ---------------------------------------------------------------- display
+    def _no_video_default(self):
+        self.no_video.set_icon_name("camera-video-symbolic")
+        self.no_video.set_title("Video")
+        self.no_video.set_description("Install gstreamer1.0-gtk4 to play videos here.")
+        self.no_video.get_child().set_visible(True)
+
     def show_item(self):
         it = self.item
         if it.kind != "video":
@@ -1426,7 +1444,17 @@ class Viewer(Adw.NavigationPage):
         self.show_header_only()
         self.live_btn.set_visible(bool(it.live_video) and HAVE_VIDEO)
         self.edit_btn.set_visible(it.kind == "video" and HAVE_VIDEO and lib.FFMPEG is not None)
-        if it.kind == "video":
+        if not os.path.exists(it.path):
+            # the file is gone, or on a drive that is not connected: say so instead of failing
+            self.edit_btn.set_visible(False)
+            self.live_btn.set_visible(False)
+            self.no_video.set_icon_name("drive-harddisk-symbolic")
+            self.no_video.set_title("Not available")
+            self.no_video.set_description(missing_text(it.path))
+            self.no_video.get_child().set_visible(False)
+            self.stack.set_visible_child_name("novideo")
+        elif it.kind == "video":
+            self._no_video_default()
             if HAVE_VIDEO:
                 self.stack.set_visible_child_name("video")
                 self.play(it.path)
@@ -1780,6 +1808,10 @@ class Viewer(Adw.NavigationPage):
             self.win.toast(f"Cannot play this video: {err.message}")
             self.end_edit()
             self.stop_video()
+            self.no_video.set_icon_name("camera-video-symbolic")
+            self.no_video.set_title("Cannot play this video")
+            self.no_video.set_description(err.message)
+            self.no_video.get_child().set_visible(True)
             self.stack.set_visible_child_name("novideo")
 
     def tick(self):
