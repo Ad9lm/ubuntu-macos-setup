@@ -48,7 +48,6 @@ for sz in 26 28 40; do
   grub-mkfont -n MacBootText -s "$(px $sz)" -r 0x20-0x7E -o "$T/text-$sz.pf2" "$REG" 2>/dev/null
 done
 grub-mkfont -n MacBoot -s "$(px 52)" -r 0x20-0x7E -o "$T/item.pf2" "$MED" 2>/dev/null
-grub-mkfont -n MacBoot -s "$(px 44)" -r 0x20-0x7E -o "$T/item-44.pf2" "$MED" 2>/dev/null   # personal screen
 
 sudo rm -rf "$THEME"
 sudo mkdir -p "$THEME"
