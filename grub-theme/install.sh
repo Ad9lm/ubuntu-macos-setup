@@ -4,6 +4,9 @@
 # startup disk picker. The menu waits until you choose.
 #   bash grub-theme/install.sh          install (asks for the sudo password)
 #   bash grub-theme/install.sh --undo   back to the plain GRUB menu
+#   bash grub-theme/install.sh --personal FILE.json
+#        personal welcome screen (greeting, your name, a line under it, device name and your
+#        photo as the avatar); see make-theme.py for the fields. Keep that file outside the repo.
 set -e
 D="$(cd "$(dirname "$0")" && pwd)"
 THEME=/boot/grub/themes/macos-picker
@@ -13,6 +16,10 @@ setkey() {  # setkey KEY VALUE: set or add KEY=VALUE in /etc/default/grub
   if grep -q "^$1=" "$F"; then sudo sed -i "s|^$1=.*|$1=$2|" "$F"
   else echo "$1=$2" | sudo tee -a "$F" >/dev/null; fi
 }
+
+PERSONAL=""
+[ "$1" = "--personal" ] && PERSONAL="$2"
+[ -z "$PERSONAL" ] || [ -f "$PERSONAL" ] || { echo "Not found: $PERSONAL"; exit 1; }
 
 sudo cp -a "$F" "$F.bak.$(date +%Y%m%d-%H%M%S)"
 
@@ -33,7 +40,7 @@ S=$(python3 -c "print($H/1600)")
 px() { python3 -c "print(round($1*$S))"; }
 
 T=$(mktemp -d)
-python3 "$D/make-theme.py" "$T" "$W" "$H"
+python3 "$D/make-theme.py" "$T" "$W" "$H" $PERSONAL
 FONTDIR=/usr/share/fonts/opentype/inter
 REG=$FONTDIR/Inter-Regular.otf; MED=$FONTDIR/Inter-Medium.otf
 [ -f "$REG" ] || REG=$(fc-match -f '%{file}' 'sans:regular'); [ -f "$MED" ] || MED=$REG

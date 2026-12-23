@@ -2,8 +2,15 @@
 """Draws the macOS-style boot picker theme for GRUB: background, disk icons, selection glow.
 
 Original drawings made with Pillow, no downloaded artwork.
-Usage: make-theme.py OUTDIR [WIDTH HEIGHT]   (default 2560 x 1600)
+Usage: make-theme.py OUTDIR [WIDTH HEIGHT [PERSONAL.json]]   (default 2560 x 1600)
+
+PERSONAL.json (optional, kept on your own computer, never in the repo) turns it into a
+personal welcome screen: {"greeting": "hello", "name": "...", "subtitle": "...",
+"device": "...", "photo": "/path/to/photo.png"}. The text is drawn into the background,
+the photo becomes a round avatar for both choices, in a dark grid style with cyan and
+violet light and a Liquid Glass panel.
 """
+import json
 import os
 import sys
 
@@ -162,5 +169,165 @@ terminal-font: "MacBootText Regular {px(26)}"
 }}
 """
 open(os.path.join(OUT, "theme.txt"), "w").write(theme)
+
+
+# ---------------- personal welcome screen ----------------
+CONF = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+if CONF:
+    from PIL import ImageFont
+
+    FD = "/usr/share/fonts/opentype/inter/"
+
+    def font(name, size):
+        try:
+            return ImageFont.truetype(FD + name, px(size))
+        except OSError:
+            return ImageFont.load_default(px(size))
+
+    CYAN, VIOLET = (34, 211, 238), (139, 92, 246)
+
+    # background: deep navy, fine grid, cyan and violet light
+    bg = Image.new("RGB", (W, H), (9, 13, 22))
+    gl = Image.new("RGB", (W, H), (0, 0, 0))
+    g = ImageDraw.Draw(gl)
+    for cx, cy, r, col in [(0.15, 0.10, 0.35, (20, 120, 160)), (0.88, 0.85, 0.38, (90, 50, 170)),
+                           (0.50, 0.42, 0.30, (16, 70, 120))]:
+        g.ellipse([(cx - r) * W, cy * H - r * W, (cx + r) * W, cy * H + r * W], fill=col)
+    bg = Image.blend(bg, gl.filter(ImageFilter.GaussianBlur(px(300))), 0.5).convert("RGBA")
+    grid = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grid)
+    step = px(64)
+    for x in range(0, W, step):
+        gd.line([(x, 0), (x, H)], fill=(120, 170, 220, 14), width=1)
+    for y in range(0, H, step):
+        gd.line([(0, y), (W, y)], fill=(120, 170, 220, 14), width=1)
+    bg.alpha_composite(grid)
+    d = ImageDraw.Draw(bg)
+
+    def center_text(y, text, f, fill):
+        w = d.textlength(text, font=f)
+        d.text(((W - w) / 2, y), text, font=f, fill=fill)
+        return w
+
+    # greeting with a cyan to violet gradient
+    gf = font("InterDisplay-Thin.otf", 170)
+    greet = CONF.get("greeting", "hello")
+    box = d.textbbox((0, 0), greet, font=gf)
+    gw, gh = box[2] - box[0], box[3] - box[1]
+    mask = Image.new("L", (gw + 4, gh + 4), 0)
+    ImageDraw.Draw(mask).text((-box[0] + 2, -box[1] + 2), greet, font=gf, fill=255)
+    grad = Image.new("RGBA", mask.size)
+    gdr = ImageDraw.Draw(grad)
+    for x in range(mask.size[0]):
+        gdr.line([(x, 0), (x, mask.size[1])], fill=lerp(CYAN, VIOLET, x / max(1, mask.size[0] - 1)) + (255,))
+    halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gx, gy = (W - gw) // 2, px(150)
+    halo.paste(Image.new("RGBA", mask.size, CYAN + (120,)), (gx, gy), mask)
+    bg.alpha_composite(halo.filter(ImageFilter.GaussianBlur(px(18))))
+    bg.paste(grad, (gx, gy), mask)
+
+    if CONF.get("name"):
+        center_text(px(380), "Welcome, " + CONF["name"], font("Inter-SemiBold.otf", 56), (240, 243, 250))
+    if CONF.get("subtitle"):
+        center_text(px(462), CONF["subtitle"], font("Inter-Regular.otf", 32), (125, 220, 240))
+
+    # Liquid Glass panel behind the two choices: clear fill, dark rim, bright top edge
+    pw, ph, py = px(1000), px(520), px(540)
+    px0 = (W - pw) // 2
+    blur = bg.crop((px0, py, px0 + pw, py + ph)).filter(ImageFilter.GaussianBlur(px(30)))
+    pm = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(pm).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=px(56), fill=255)
+    bg.paste(blur, (px0, py), pm)
+    panel = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(panel)
+    pd.rounded_rectangle([0, 0, pw - 1, ph - 1], radius=px(56), fill=(255, 255, 255, 20),
+                         outline=(0, 0, 0, 110), width=max(2, px(3)))
+    pd.rounded_rectangle([px(2), px(2), pw - px(3), ph - px(3)], radius=px(54), outline=(255, 255, 255, 40), width=1)
+    pd.arc([px(2), px(2), px(2) + px(108), px(2) + px(108)], 180, 270, fill=(255, 255, 255, 150), width=max(1, px(2)))
+    pd.line([(px(56), px(3)), (pw - px(56), px(3))], fill=(255, 255, 255, 150), width=max(1, px(2)))
+    pd.arc([pw - px(110), px(2), pw - px(2), px(110)], 270, 360, fill=(255, 255, 255, 150), width=max(1, px(2)))
+    bg.alpha_composite(panel, (px0, py))
+
+    center_text(px(1100), "Arrow keys to choose, Enter to start", font("Inter-Regular.otf", 28), (130, 140, 160))
+
+    # device name with a small chip mark at the bottom
+    if CONF.get("device"):
+        f = font("Inter-Medium.otf", 30)
+        tw = d.textlength(CONF["device"], font=f)
+        cs = px(34)
+        x0 = (W - tw - cs - px(16)) / 2
+        yb = px(1470)
+        d.rounded_rectangle([x0, yb, x0 + cs, yb + cs], radius=px(8), outline=CYAN + (255,), width=max(2, px(3)))
+        for i in range(3):
+            o = px(9) + i * px(8)
+            for a, b2 in (((x0 + o, yb - px(6)), (x0 + o, yb)), ((x0 + o, yb + cs), (x0 + o, yb + cs + px(6)))):
+                d.line([a, b2], fill=(150, 160, 180, 255), width=max(1, px(2)))
+        d.line([(x0 + px(10), yb + px(10)), (x0 + cs - px(10), yb + cs - px(10))], fill=CYAN + (255,), width=max(2, px(4)))
+        d.line([(x0 + cs - px(10), yb + px(10)), (x0 + px(10), yb + cs - px(10))], fill=VIOLET + (255,), width=max(2, px(4)))
+        d.text((x0 + cs + px(16), yb - px(2)), CONF["device"], font=f, fill=(200, 206, 220))
+    bg.convert("RGB").save(os.path.join(OUT, "background.png"), optimize=True)
+
+    # round avatars from the photo, with a small system badge
+    def avatar(path, accent, badge):
+        n = px(170)
+        big = n * 4
+        im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+        src = Image.open(CONF["photo"]).convert("RGB")
+        sw, sh = src.size
+        side = int(min(sw, sh) * CONF.get("photo_zoom", 0.78))
+        src = src.crop(((sw - side) // 2, (sh - side) // 2, (sw + side) // 2, (sh + side) // 2)).resize((big - 40, big - 40), Image.LANCZOS)
+        m = Image.new("L", src.size, 0)
+        ImageDraw.Draw(m).ellipse([0, 0, src.size[0] - 1, src.size[1] - 1], fill=255)
+        im.paste(src, (20, 20), m)
+        dr = ImageDraw.Draw(im)
+        dr.ellipse([16, 16, big - 17, big - 17], outline=CYAN + (255,), width=14)
+        r = big * 0.17
+        cx, cy = big * 0.17, big * 0.83
+        dr.ellipse([cx - r - 10, cy - r - 10, cx + r + 10, cy + r + 10], fill=(9, 13, 22, 255))
+        dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=accent + (255,))
+        u = r / 22
+        if badge == "windows":
+            q, gap = 8 * u, 2 * u
+            for dx in (-1, 1):
+                for dy in (-1, 1):
+                    xa = cx + (gap if dx > 0 else -gap - q)
+                    ya = cy + (gap if dy > 0 else -gap - q)
+                    dr.rounded_rectangle([xa, ya, xa + q, ya + q], radius=1.5 * u, fill=(255, 255, 255, 255))
+        else:
+            w = int(3.4 * u)
+            dr.line([(cx - 11 * u, cy - 8 * u), (cx - 3 * u, cy), (cx - 11 * u, cy + 8 * u)], fill=(255, 255, 255, 255), width=w, joint="curve")
+            dr.line([(cx + 1 * u, cy + 8 * u), (cx + 12 * u, cy + 8 * u)], fill=(255, 255, 255, 255), width=w)
+        im.resize((n, n), Image.LANCZOS).save(path, optimize=True)
+
+    avatar(os.path.join(OUT, "icons", "linux.png"), (255, 140, 40), "linux")
+    avatar(os.path.join(OUT, "icons", "windows.png"), (10, 132, 255), "windows")
+    nine_slice("select", (34, 211, 238, 40), (34, 211, 238, 150))
+
+    item_h, gap = px(200), px(24)
+    theme = f"""# Personal boot picker (ubuntu-macos-setup). Generated by make-theme.py for {W}x{H}.
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#090d16"
+terminal-font: "MacBootText Regular {px(26)}"
+
++ boot_menu {{
+  left = 50%-{px(440)}
+  top = {px(570)}
+  width = {px(880)}
+  height = {2 * item_h + gap + px(8)}
+  item_font = "MacBoot Regular {px(52)}"
+  item_color = "#aab3c5"
+  selected_item_color = "#ffffff"
+  item_height = {item_h}
+  item_spacing = {gap}
+  item_padding = {px(14)}
+  icon_width = {px(170)}
+  icon_height = {px(170)}
+  item_icon_space = {px(44)}
+  selected_item_pixmap_style = "select_*.png"
+  scrollbar = false
+}}
+"""
+    open(os.path.join(OUT, "theme.txt"), "w").write(theme)
 
 print(f"theme written to {OUT} for {W}x{H}")
