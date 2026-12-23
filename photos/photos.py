@@ -37,6 +37,20 @@ try:
 except (ValueError, ImportError):
     Gst, HAVE_VIDEO = None, False
 
+def offline_drives(db):
+    """Drive folders (/run/media/USER/NAME/) that hold library items but are not connected now."""
+    out = []
+    for base in ("/run/media/", "/media/"):
+        rows = db.execute("SELECT DISTINCT substr(path, 1, instr(substr(path, ?), '/') + ?) AS d "
+                          "FROM items WHERE path LIKE ?", (len(base) + 1, len(base), base + "%")).fetchall()
+        for (user_dir,) in rows:                        # /run/media/USER/
+            sub = db.execute("SELECT DISTINCT substr(path, 1, instr(substr(path, ?), '/') + ?) "
+                             "FROM items WHERE path LIKE ?",
+                             (len(user_dir) + 1, len(user_dir), user_dir + "%")).fetchall()
+            out += [d for (d,) in sub if d.endswith("/") and not os.path.isdir(d)]
+    return out
+
+
 def missing_text(path):
     """Why a file cannot be opened: on a drive that is not connected, or moved/deleted."""
     for base in ("/run/media/", "/media/"):
@@ -448,6 +462,11 @@ class Window(Adw.ApplicationWindow):
             where += " AND taken >= ? AND taken < ?"
             args = args + [start, end]
         order = "deleted_at DESC" if self.section == ("smart", "deleted") else "taken ASC, id ASC"
+        # photos on a drive that is not connected are hidden (they come back when it is plugged in;
+        # their favorites and albums are kept)
+        for drive in offline_drives(self.db):
+            where = f"({where}) AND substr(path, 1, ?) != ?"
+            args = args + [len(drive), drive]
         rows = self.db.execute(f"SELECT * FROM items WHERE {where} ORDER BY {order}", args).fetchall()
         key = (self.section, self.year_filter, [tuple(r) for r in rows])
         if keep_scroll and key == getattr(self, "_shown", None):
@@ -1111,7 +1130,9 @@ class Window(Adw.ApplicationWindow):
         """Make every missing thumbnail in the background, newest first, at low priority."""
         rows = self.db.execute("SELECT id, path, kind, mtime FROM items WHERE deleted_at IS NULL "
                                "ORDER BY taken DESC, id DESC").fetchall()
-        jobs = [(r["id"], r["path"], r["kind"], r["mtime"]) for r in rows]
+        offline = tuple(offline_drives(self.db))
+        jobs = [(r["id"], r["path"], r["kind"], r["mtime"]) for r in rows
+                if not (offline and r["path"].startswith(offline))]
         threading.Thread(target=self.thumbs.prefill, args=(jobs,), daemon=True).start()
 
     # ================================================================ viewer
