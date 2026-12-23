@@ -22,6 +22,14 @@ for T in "$HOME/snap/firefox/common/.mozilla/firefox/firefox-themes" "$HOME/.moz
 done
 [ $done_any = 1 ] || echo "Firefox theme folder not found; install the MacTahoe Firefox theme first"
 
+# Vertical tabs, like Safari in iOS 27.3 / macOS 27.3 (optional): tabs stacked in a column
+# on the left. --vertical-tabs turns them on, --horizontal-tabs back to tabs on top.
+VTABS=""
+case "$1" in
+  --vertical-tabs) VTABS=true ;;
+  --horizontal-tabs) VTABS=false ;;
+esac
+
 # New tab page: no big search box (search from the address bar instead)
 for ini in "$HOME/snap/firefox/common/.mozilla/firefox/profiles.ini" "$HOME/.mozilla/firefox/profiles.ini"; do
   [ -f "$ini" ] || continue
@@ -33,5 +41,15 @@ for ini in "$HOME/snap/firefox/common/.mozilla/firefox/profiles.ini" "$HOME/.moz
     grep -q 'activity-stream.showSearch' "$prof/user.js" || \
       echo 'user_pref("browser.newtabpage.activity-stream.showSearch", false);' >> "$prof/user.js"
     echo "New tab search box hidden in $prof"
+    if [ -n "$VTABS" ]; then
+      sed -i -e '/"sidebar.verticalTabs"/d' -e '/"sidebar.revamp"/d' "$prof/user.js"
+      if [ "$VTABS" = true ]; then
+        printf '%s\n' 'user_pref("sidebar.revamp", true);' 'user_pref("sidebar.verticalTabs", true);' >> "$prof/user.js"
+        echo "Vertical tabs on in $prof"
+      else
+        echo 'user_pref("sidebar.verticalTabs", false);' >> "$prof/user.js"
+        echo "Tabs back on top in $prof"
+      fi
+    fi
   done
 done

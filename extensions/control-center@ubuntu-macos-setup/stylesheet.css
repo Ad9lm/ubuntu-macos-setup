@@ -160,3 +160,23 @@
   -barlevel-active-background-color: white;
   -barlevel-border-width: 0;
 }
+
+/* iOS 27 glass edge: a darkened rim for depth and separation, and a brighter specular
+   highlight along the top edge. St allows one colour per side, so the top side carries the
+   highlight and the other three the dark rim. Applied last so it wins over the rules above. */
+.quick-settings {
+  border-color: rgba(0, 0, 0, 0.42) !important;
+  border-top-color: rgba(255, 255, 255, 0.30) !important;
+}
+.quick-settings .quick-toggle,
+.quick-settings .quick-toggle-has-menu,
+.quick-settings .quick-slider,
+.quick-settings .quick-settings-system-item .icon-button {
+  border-color: rgba(0, 0, 0, 0.30) !important;
+  border-top-color: rgba(255, 255, 255, 0.24) !important;
+}
+.quick-settings .quick-toggle-has-menu .quick-toggle { border: none !important; }
+.quick-toggle-menu {
+  border-color: rgba(0, 0, 0, 0.40) !important;
+  border-top-color: rgba(255, 255, 255, 0.22) !important;
+}
