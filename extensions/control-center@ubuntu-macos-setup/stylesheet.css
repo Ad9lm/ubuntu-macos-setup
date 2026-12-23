@@ -180,3 +180,29 @@
   border-color: rgba(0, 0, 0, 0.40) !important;
   border-top-color: rgba(255, 255, 255, 0.22) !important;
 }
+
+/* Liquid Glass tile list: compact rows so the whole list fits on the screen */
+.liquid-glass-menu .popup-menu-item { padding: 6px 12px; }
+.liquid-glass-menu .popup-separator-menu-item { padding: 2px 0; }
+.quick-toggle-menu .liquid-glass-presets-item { padding: 4px 8px 8px; }
+/* style presets as one segmented control, like iOS */
+.quick-toggle-menu .liquid-glass-presets {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+  padding: 3px;
+  spacing: 2px;
+}
+.quick-toggle-menu .liquid-glass-preset {
+  border-radius: 9999px;
+  padding: 6px 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.70);
+}
+.quick-toggle-menu .liquid-glass-preset:hover { background-color: rgba(255, 255, 255, 0.10); color: white; }
+.quick-toggle-menu .liquid-glass-preset:checked {
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #1c1c1e;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-top-color: rgba(255, 255, 255, 1);
+}

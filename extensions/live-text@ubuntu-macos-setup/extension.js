@@ -6,7 +6,8 @@
 //    capture button copies the selection (or all text if nothing is selected) and closes.
 // 2. Sound in screen videos: GNOME's recorder has none on its own; videos now include the mic
 //    chosen in the top-right menu or Settings > Sound > Input (mute it there for a silent video).
-// 3. The microphone slider and mic chooser stay in the top-right menu all the time.
+// 3. No microphone slider in the top-right menu (the mic is chosen in Settings > Sound > Input);
+//    the top-bar mic icon still shows while something records.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -303,10 +304,9 @@ export default class LiveTextExtension extends Extension {
 
     // ---------------------------------------------------------------- microphone
 
-    // The microphone slider in the top-right menu (with its arrow to pick the mic) is normally
-    // hidden until an app records. Keep it there all the time, so the mic is chosen in one place
-    // for the whole system (screen videos use the same one); the top-bar mic icon still shows
-    // only while something is recording.
+    // The microphone slider in the top-right menu is left out, so the Control Center keeps only
+    // volume and brightness (the mic is set in Settings > Sound > Input, and screen videos use
+    // that one); the top-bar mic icon still shows while something is recording.
     _alwaysShowMicInMenu() {
         const input = Main.panel.statusArea.quickSettings?._volumeInput;
         const slider = input?._input;
@@ -314,7 +314,7 @@ export default class LiveTextExtension extends Extension {
             return;
         this._micSlider = slider;
         this._micIndicator = input._indicator;
-        slider._shouldBeVisible = () => slider._stream != null;
+        slider._shouldBeVisible = () => false;
         const syncIcon = () => {
             this._micIndicator.visible = slider._stream != null && !!slider._showInput;
         };

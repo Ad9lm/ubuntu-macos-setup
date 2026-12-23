@@ -19,6 +19,51 @@ import * as Screenshot from 'resource:///org/gnome/shell/ui/screenshot.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const ANIM_MS = 380;
+
+// Damped spring for the island's shape changes, the way the iPhone Dynamic Island moves: a quick
+// start, then a soft settle with one small rebound (no fixed easing curve). Runs on the actor's
+// frame clock, so it follows the screen's refresh rate.
+const SPRING_RESPONSE = 0.45;   // seconds for one swing
+const SPRING_DAMPING = 0.72;    // 1 = no rebound, lower = bouncier
+const INT_PROPS = new Set(['x', 'y', 'width', 'height']);
+
+function stopSpring(actor) {
+    if (actor._diSpring) {
+        actor._diSpring.stop();
+        actor._diSpring = null;
+    }
+}
+
+function springTo(actor, target, onDone = null) {
+    stopSpring(actor);
+    const keys = Object.keys(target);
+    const from = Object.fromEntries(keys.map(k => [k, actor[k]]));
+    const w0 = 2 * Math.PI / SPRING_RESPONSE;
+    const wd = w0 * Math.sqrt(1 - SPRING_DAMPING * SPRING_DAMPING);
+    const set = f => {
+        for (const k of keys) {
+            let v = from[k] + (target[k] - from[k]) * f;
+            if (INT_PROPS.has(k))
+                v = Math.round(v);
+            else if (k === 'opacity')
+                v = Math.max(0, Math.min(255, Math.round(v)));
+            actor[k] = v;
+        }
+    };
+    const tl = new Clutter.Timeline({actor, duration: Math.round(SPRING_RESPONSE * 2200)});
+    tl.connect('new-frame', () => {
+        const t = tl.get_elapsed_time() / 1000;
+        const e = Math.exp(-SPRING_DAMPING * w0 * t);
+        set(1 - e * (Math.cos(wd * t) + (SPRING_DAMPING * w0 / wd) * Math.sin(wd * t)));
+    });
+    tl.connect('completed', () => {
+        set(1);
+        actor._diSpring = null;
+        onDone?.();
+    });
+    actor._diSpring = tl;
+    tl.start();
+}
 const HOVER_OPEN_MS = 350;
 const HOVER_CLOSE_MS = 450;
 const EXPANDED_WIDTH = 420;
@@ -300,6 +345,7 @@ class Island {
         if (!animate) {
             this._kind = kind;
             this._actor.remove_all_transitions();
+            stopSpring(this._actor);
             this._actor.set_position(x, y);
             this._actor.set_size(w, h);
             return;
@@ -309,11 +355,7 @@ class Island {
             view.actor.ease({opacity: 255, duration: 220, delay: 90, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         }
         this._kind = kind;
-        this._actor.ease({
-            x, y, width: w, height: h,
-            duration: ANIM_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK,
-        });
+        springTo(this._actor, {x, y, width: w, height: h});
     }
 
     _placeBubble(act, x, y, animate) {
@@ -322,6 +364,7 @@ class Island {
         this._bubbleWanted = !!act;
         if (!act) {
             if (b.visible) {
+                stopSpring(b);
                 b.ease({
                     opacity: 0, scale_x: 0.4, scale_y: 0.4,
                     duration: 180,
@@ -343,6 +386,7 @@ class Island {
         b.visible = true;
         if (!animate) {
             b.remove_all_transitions();
+            stopSpring(b);
             b.set_position(x, y);
             b.opacity = 255;
             b.scale_x = b.scale_y = 1;
@@ -351,15 +395,13 @@ class Island {
         if (!showing) {
             // grows out of the island's right edge
             b.remove_all_transitions();
+            stopSpring(b);
             b.set_position(x - BUBBLE, y);
             b.opacity = 0;
             b.scale_x = b.scale_y = 0.4;
         }
-        b.ease({
-            x, y, opacity: 255, scale_x: 1, scale_y: 1,
-            duration: ANIM_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK,
-        });
+        b.remove_all_transitions();
+        springTo(b, {x, y, opacity: 255, scale_x: 1, scale_y: 1});
     }
 
     _bubbleContent(act) {
@@ -1194,6 +1236,7 @@ class Island {
         this._settings = null;
 
         for (const a of [this._bubble, this._actor]) {
+            stopSpring(a);
             a.remove_all_transitions();
             Main.layoutManager.removeChrome(a);
             a.destroy();

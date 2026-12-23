@@ -98,7 +98,7 @@ function writeState(preset) {
 }
 
 // Blur my Shell keeps effect parameters in a nested a{sa{sv}} value.
-function getPipelineParam(root, pipeline, type, param, fallback) {
+export function getPipelineParam(root, pipeline, type, param, fallback) {
     try {
         const effects = root.get_value('pipelines').deepUnpack()[pipeline]?.effects?.deepUnpack() ?? [];
         for (const e of effects) {
@@ -182,17 +182,22 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
             return;
         }
 
-        // style presets
+        // style presets: one row of buttons, like an iOS segmented control, so the list fits
+        this.menu.box.add_style_class_name('liquid-glass-menu');
         this._presetItems = {};
-        const styles = new PopupMenu.PopupMenuSection();
+        const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false,
+            style_class: 'liquid-glass-presets-item'});
+        const seg = new St.BoxLayout({style_class: 'liquid-glass-presets', x_expand: true});
+        const SHORT = {'Liquid Glass': 'Glass', 'Maximum': 'Max'};
         for (const name of Object.keys(PRESETS)) {
-            const item = new PopupMenu.PopupMenuItem(name);
-            item.connect('activate', () => this._applyPreset(name));
-            styles.addMenuItem(item);
-            this._presetItems[name] = item;
+            const b = new St.Button({label: SHORT[name] ?? name, style_class: 'liquid-glass-preset',
+                x_expand: true, can_focus: true, toggle_mode: false});
+            b.connect('clicked', () => this._applyPreset(name));
+            seg.add_child(b);
+            this._presetItems[name] = b;
         }
-        this.menu.addMenuItem(styles);
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        row.add_child(seg);
+        this.menu.addMenuItem(row);
 
         // one Transparency slider, like iOS 27
         this._transparency = new SliderItem('Transparency  (Tinted → Clear)',
@@ -265,8 +270,12 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
     _sync() {
         this.checked = this._preset !== 'Normal';
         this.subtitle = this._preset;
-        for (const [name, item] of Object.entries(this._presetItems ?? {}))
-            item.setOrnament(name === this._preset ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        for (const [name, b] of Object.entries(this._presetItems ?? {})) {
+            if (name === this._preset)
+                b.add_style_pseudo_class('checked');
+            else
+                b.remove_style_pseudo_class('checked');
+        }
     }
 
     _applyPreset(name) {
