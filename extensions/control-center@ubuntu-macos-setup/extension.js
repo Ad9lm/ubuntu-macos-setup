@@ -10,6 +10,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {LiquidGlassIndicator, getPipelineParam} from './liquidGlass.js';
+import {applyAutoHide, autoHideWanted} from './topbar.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 export default class ControlCenterExtension extends Extension {
@@ -17,6 +18,7 @@ export default class ControlCenterExtension extends Extension {
         this._glass = new LiquidGlassIndicator();
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._glass);
         this._followDarkMode();
+        applyAutoHide(autoHideWanted());
 
         const dash = Main.overview.dash;
         if (!dash?._adjustIconSize)
@@ -92,6 +94,7 @@ export default class ControlCenterExtension extends Extension {
     }
 
     disable() {
+        applyAutoHide(false);
         for (const [obj, id] of this._watch ?? [])
             obj.disconnect(id);
         this._watch = [];

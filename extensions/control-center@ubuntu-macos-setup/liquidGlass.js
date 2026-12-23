@@ -15,6 +15,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
+import {applyAutoHide, autoHideWanted, setAutoHideWanted} from './topbar.js';
 
 const EXT_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'gnome-shell', 'extensions']);
 const BMS = 'blur-my-shell@aunetx';
@@ -259,6 +260,14 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
                 this._zoom.visible = this._bounce.visible = this._keepDock.visible = extensionEnabled(D2DA);
             }
         }
+
+        // top bar that hides itself (like macOS) and comes back at the top edge
+        this._topbar = new PopupMenu.PopupSwitchMenuItem('Auto-hide top bar', autoHideWanted());
+        this._topbar.connect('toggled', (_i, on) => {
+            setAutoHideWanted(on);
+            applyAutoHide(on);
+        });
+        this.menu.addMenuItem(this._topbar);
 
         // Dynamic Island and iPhone-style Settings
         if (this.island) {
