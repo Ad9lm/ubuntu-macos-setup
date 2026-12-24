@@ -96,7 +96,7 @@ gext -F enable "$DI" >/dev/null 2>&1 && ok "Dynamic Island installed" || warn "D
 
 echo "== iPhone Control Center look for the top-right menu =="
 CC=control-center@ubuntu-macos-setup
-rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,liquidGlass.js,topbar.js,backdrop.js,metadata.json,stylesheet.css} "$EXT/$CC/"
+rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,liquidGlass.js,topbar.js,metadata.json,stylesheet.css} "$EXT/$CC/"
 gext -F enable "$CC" >/dev/null 2>&1 && ok "Control Center style installed" || warn "Control Center: enable it after logging in"
 
 echo "== macOS window buttons for apps that draw their own title bar (Claude) =="

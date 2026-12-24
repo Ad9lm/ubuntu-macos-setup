@@ -10,7 +10,6 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {LiquidGlassIndicator, getPipelineParam} from './liquidGlass.js';
-import {FocusBackdrop} from './backdrop.js';
 import {applyAutoHide, autoHideWanted} from './topbar.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -22,7 +21,6 @@ export default class ControlCenterExtension extends Extension {
         for (const part of [
             () => this._followDarkMode(),
             () => applyAutoHide(autoHideWanted()),
-            () => (this._backdrop = new FocusBackdrop(Main.panel.statusArea.quickSettings.menu)),
         ]) {
             try {
                 part();
@@ -114,8 +112,6 @@ export default class ControlCenterExtension extends Extension {
         applyAutoHide(false);
         Main.panel.remove_style_class_name('cc-light');
         Main.panel.statusArea.quickSettings?.menu.actor.remove_style_class_name('cc-light');
-        this._backdrop?.destroy();
-        this._backdrop = null;
         for (const [obj, id] of this._watch ?? [])
             obj.disconnect(id);
         this._watch = [];
