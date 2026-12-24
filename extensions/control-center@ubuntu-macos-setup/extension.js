@@ -10,6 +10,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {LiquidGlassIndicator, getPipelineParam} from './liquidGlass.js';
+import {FocusBackdrop} from './backdrop.js';
 import {applyAutoHide, autoHideWanted} from './topbar.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -17,8 +18,18 @@ export default class ControlCenterExtension extends Extension {
     enable() {
         this._glass = new LiquidGlassIndicator();
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._glass);
-        this._followDarkMode();
-        applyAutoHide(autoHideWanted());
+        // each part on its own: if one fails, the Control Center look stays
+        for (const part of [
+            () => this._followDarkMode(),
+            () => applyAutoHide(autoHideWanted()),
+            () => (this._backdrop = new FocusBackdrop(Main.panel.statusArea.quickSettings.menu)),
+        ]) {
+            try {
+                part();
+            } catch (e) {
+                logError(e, 'Control Center');
+            }
+        }
 
         const dash = Main.overview.dash;
         if (!dash?._adjustIconSize)
@@ -63,6 +74,12 @@ export default class ControlCenterExtension extends Extension {
 
         const sync = () => {
             const dark = this._iface.get_string('color-scheme') === 'prefer-dark';
+            for (const part of [Main.panel, Main.panel.statusArea.quickSettings.menu.actor]) {
+                if (dark)
+                    part.remove_style_class_name('cc-light');
+                else
+                    part.add_style_class_name('cc-light');
+            }
             // top bar, dock blur and menus: light recipe in light mode, dark recipe in dark mode
             for (const part of this._bmsParts) {
                 const pipe = part.get_string('pipeline');
@@ -95,6 +112,10 @@ export default class ControlCenterExtension extends Extension {
 
     disable() {
         applyAutoHide(false);
+        Main.panel.remove_style_class_name('cc-light');
+        Main.panel.statusArea.quickSettings?.menu.actor.remove_style_class_name('cc-light');
+        this._backdrop?.destroy();
+        this._backdrop = null;
         for (const [obj, id] of this._watch ?? [])
             obj.disconnect(id);
         this._watch = [];

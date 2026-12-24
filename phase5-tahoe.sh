@@ -96,7 +96,7 @@ gext -F enable "$DI" >/dev/null 2>&1 && ok "Dynamic Island installed" || warn "D
 
 echo "== iPhone Control Center look for the top-right menu =="
 CC=control-center@ubuntu-macos-setup
-rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,liquidGlass.js,topbar.js,metadata.json,stylesheet.css} "$EXT/$CC/"
+rm -rf "$EXT/$CC" && mkdir -p "$EXT/$CC" && cp "$D/extensions/$CC/"{extension.js,liquidGlass.js,topbar.js,backdrop.js,metadata.json,stylesheet.css} "$EXT/$CC/"
 gext -F enable "$CC" >/dev/null 2>&1 && ok "Control Center style installed" || warn "Control Center: enable it after logging in"
 
 echo "== macOS window buttons for apps that draw their own title bar (Claude) =="
@@ -122,9 +122,9 @@ fi
 APPLE_SRC="$HOME/.local/share/icons/MacTahoe-dark/places/16/start-here-symbolic.svg"
 if [ -f "$APPLE_SRC" ]; then
   mkdir -p "$HOME/.local/share/macos-logo"
-  cp "$APPLE_SRC" "$HOME/.local/share/macos-logo/apple-logo.svg"
+  cp "$APPLE_SRC" "$HOME/.local/share/macos-logo/apple-logo-symbolic.svg"
   GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
-    gsettings set org.gnome.shell.extensions.logo-menu custom-icon-path "$HOME/.local/share/macos-logo/apple-logo.svg" 2>/dev/null
+    gsettings set org.gnome.shell.extensions.logo-menu custom-icon-path "$HOME/.local/share/macos-logo/apple-logo-symbolic.svg" 2>/dev/null
   GSETTINGS_SCHEMA_DIR="$EXT/logomenu@aryan_k/schemas" \
     gsettings set org.gnome.shell.extensions.logo-menu use-custom-icon true 2>/dev/null
   ok "Apple logo fixed for every display scale"

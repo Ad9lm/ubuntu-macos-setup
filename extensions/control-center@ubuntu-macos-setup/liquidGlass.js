@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -136,10 +137,17 @@ function extensionEnabled(uuid) {
     return global.settings.get_strv('enabled-extensions').includes(uuid);
 }
 
+// A switch row that leaves the list open, so several can be changed in one go (like iOS)
+function switchItem(label, on) {
+    const item = new PopupMenu.PopupSwitchMenuItem(label, on);
+    item.activate = () => item.toggle();
+    return item;
+}
+
 // A menu row with a label and a slider (0..1)
 const SliderItem = GObject.registerClass(
 class SliderItem extends PopupMenu.PopupBaseMenuItem {
-    constructor(label, value, onChange, ends = null) {
+    constructor(label, value, onChange) {
         super({activate: false, style_class: 'liquid-glass-slider-item'});
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, style: 'spacing: 6px;'});
         this.label = new St.Label({text: label, style: 'font-weight: 600;'});
@@ -152,12 +160,6 @@ class SliderItem extends PopupMenu.PopupBaseMenuItem {
                 this._onChange(this.slider.value);
         });
         box.add_child(this.slider);
-        if (ends) {                     // names under both ends of the slider
-            const row = new St.BoxLayout({x_expand: true, style_class: 'liquid-glass-slider-ends'});
-            row.add_child(new St.Label({text: ends[0], x_expand: true}));
-            row.add_child(new St.Label({text: ends[1]}));
-            box.add_child(row);
-        }
         this.add_child(box);
     }
 
@@ -196,25 +198,17 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
         this._presetItems = {};
         const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false,
             style_class: 'liquid-glass-presets-item'});
-        // full names on two rows: Tinted / Normal / Frosted, then Liquid Glass / Maximum
-        const rows = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true,
-            style: 'spacing: 6px;'});
-        const names = Object.keys(PRESETS);
-        for (const group of [names.slice(0, 3), names.slice(3)]) {
-            const seg = new St.BoxLayout({style_class: 'liquid-glass-presets', x_expand: true});
-            for (const name of group) {
-                const b = new St.Button({style_class: 'liquid-glass-preset', x_expand: true,
-                    can_focus: true, toggle_mode: false});
-                const l = new St.Label({text: name, x_align: Clutter.ActorAlign.CENTER});
-                l.clutter_text.ellipsize = 0;   // never cut the name
-                b.set_child(l);
-                b.connect('clicked', () => this._applyPreset(name));
-                seg.add_child(b);
-                this._presetItems[name] = b;
-            }
-            rows.add_child(seg);
+        const seg = new St.BoxLayout({style_class: 'liquid-glass-presets', x_expand: true});
+        for (const name of Object.keys(PRESETS)) {
+            const b = new St.Button({style_class: 'liquid-glass-preset', x_expand: true, can_focus: true});
+            const l = new St.Label({text: name, x_align: Clutter.ActorAlign.CENTER});
+            l.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;    // never cut the name
+            b.set_child(l);
+            b.connect('clicked', () => this._applyPreset(name));
+            seg.add_child(b);
+            this._presetItems[name] = b;
         }
-        row.add_child(rows);
+        row.add_child(seg);
         this.menu.addMenuItem(row);
 
         // one Transparency slider, like iOS 27
@@ -223,61 +217,63 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
             v => {
                 const [p, nearest] = blend(v);
                 this._apply(p, nearest, false);
-            }, ['Tinted', 'Clear']);
+            });
         this.menu.addMenuItem(this._transparency);
+
+        const dock = this._group('Dock');
+        const desktop = this._group('Desktop');
 
         // app windows
         if (this.apps) {
-            this._appsSwitch = new PopupMenu.PopupSwitchMenuItem('Glass app windows',
+            this._appsSwitch = switchItem('Glass app windows',
                 this.apps.get_boolean('blur') && this.apps.get_boolean('enable-all'));
             this._appsSwitch.connect('toggled', (_i, on) => {
                 this.apps.set_boolean('blur', on);
                 this.apps.set_boolean('enable-all', on);
             });
-            this.menu.addMenuItem(this._appsSwitch);
+            desktop.addMenuItem(this._appsSwitch);
         }
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         // dock
         if (GLib.file_test(GLib.build_filenamev([EXT_DIR, D2DA]), GLib.FileTest.IS_DIR)) {
-            this._animDock = new PopupMenu.PopupSwitchMenuItem('Animated dock (icon zoom)', extensionEnabled(D2DA));
+            this._animDock = switchItem('Animated dock', extensionEnabled(D2DA));
             this._animDock.connect('toggled', (_i, on) => this._setDockAnimated(on));
-            this.menu.addMenuItem(this._animDock);
+            dock.addMenuItem(this._animDock);
             if (this.anim) {
                 this._zoom = new SliderItem('Icon zoom', this.anim.get_double('animation-magnify'),
                     v => this.anim.set_double('animation-magnify', Math.round(v * 20) / 20));
-                this._bounce = new PopupMenu.PopupSwitchMenuItem('Bounce when opening apps',
+                this._bounce = switchItem('Bounce when opening',
                     this.anim.get_boolean('open-app-animation'));
                 this._bounce.connect('toggled', (_i, on) => this.anim.set_boolean('open-app-animation', on));
                 // on: the dock stays put and maximized windows stop above it;
                 // off: it steps aside when a window reaches it (push the pointer down to bring it back)
-                this._keepDock = new PopupMenu.PopupSwitchMenuItem('Keep dock always visible',
+                this._keepDock = switchItem('Always visible',
                     !this.anim.get_boolean('autohide-dash'));
                 this._keepDock.connect('toggled', (_i, on) => this.anim.set_boolean('autohide-dash', !on));
-                this.menu.addMenuItem(this._zoom);
-                this.menu.addMenuItem(this._bounce);
-                this.menu.addMenuItem(this._keepDock);
+                dock.addMenuItem(this._zoom);
+                dock.addMenuItem(this._bounce);
+                dock.addMenuItem(this._keepDock);
                 this._zoom.visible = this._bounce.visible = this._keepDock.visible = extensionEnabled(D2DA);
             }
         }
 
         // top bar that hides itself (like macOS) and comes back at the top edge
-        this._topbar = new PopupMenu.PopupSwitchMenuItem('Auto-hide top bar', autoHideWanted());
+        this._topbar = switchItem('Auto-hide top bar', autoHideWanted());
         this._topbar.connect('toggled', (_i, on) => {
             setAutoHideWanted(on);
             applyAutoHide(on);
         });
-        this.menu.addMenuItem(this._topbar);
+        desktop.addMenuItem(this._topbar);
 
         // Dynamic Island and iPhone-style Settings
         if (this.island) {
-            this._islandGlass = new PopupMenu.PopupSwitchMenuItem('Glass Dynamic Island',
+            this._islandGlass = switchItem('Glass Dynamic Island',
                 this.island.get_string('style') === 'glass');
             this._islandGlass.connect('toggled', (_i, on) => this.island.set_string('style', on ? 'glass' : 'black'));
-            this.menu.addMenuItem(this._islandGlass);
+            desktop.addMenuItem(this._islandGlass);
         }
         if (GLib.file_test(IOS_SETTINGS, GLib.FileTest.EXISTS)) {
-            this._iosSettings = new PopupMenu.PopupSwitchMenuItem('iPhone-style Settings',
+            this._iosSettings = switchItem('iPhone-style Settings',
                 GLib.file_test(IOS_CSS, GLib.FileTest.EXISTS));
             this._iosSettings.connect('toggled', (_i, on) => {
                 try {
@@ -287,16 +283,24 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
                     logError(e, 'Liquid Glass');
                 }
             });
-            this.menu.addMenuItem(this._iosSettings);
+            desktop.addMenuItem(this._iosSettings);
         }
 
         this._makeScrollable();
         this._sync();
     }
 
-    // The list can be taller than the space left under the tile (the Control Center is tall on a
-    // 1080p-sized screen). Like the iPhone, it opens once to the bottom of the screen and the rest
-    // scrolls inside it (wheel, touchpad or the scroll bar at the side), under a fixed header.
+    // A titled card of rows, like the groups in iPhone Settings
+    _group(title) {
+        this.menu.box.add_child(new St.Label({text: title, style_class: 'liquid-glass-group-title'}));
+        const section = new PopupMenu.PopupMenuSection();
+        section.actor.add_style_class_name('liquid-glass-group');
+        this.menu.addMenuItem(section);
+        return section;
+    }
+
+    // Like the iPhone, the opened list takes the place of the other tiles, so it fits on the
+    // screen as a whole; on a very low screen the rest scrolls inside it under a fixed header.
     _makeScrollable() {
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
         for (const child of this.menu.box.get_children()) {
@@ -316,21 +320,48 @@ class LiquidGlassToggle extends QuickSettings.QuickMenuToggle {
         this.menu.box.add_child(this._scroll);
         const open = this.menu.open.bind(this.menu);
         this.menu.open = animate => {
+            this._hideOthers();
             this._fitToScreen();
             open(animate);
         };
+        this.menu.connect('open-state-changed', (_m, isOpen) => {
+            if (!isOpen)
+                this._showOthers();
+        });
+    }
+
+    _hideOthers() {
+        this._showOthers();
+        this._hidden = (this.get_parent()?.get_children() ?? []).filter(c =>
+            c !== this && c.visible &&
+            (c instanceof QuickSettings.QuickToggle || c instanceof QuickSettings.QuickMenuToggle));
+        // the tile moves up to the first of the hidden rows
+        this._top = Math.min(...[this, ...this._hidden].map(c => c.get_transformed_position()[1]));
+        this._hidden.forEach(c => c.hide());
+    }
+
+    _showOthers() {
+        this._hidden?.forEach(c => c.show());
+        this._hidden = null;
     }
 
     _fitToScreen() {
         const monitor = Main.layoutManager.findMonitorForActor(this) ?? Main.layoutManager.primaryMonitor;
         if (!monitor || !this._scroll)
             return;
-        const [, y] = this.get_transformed_position();
         const [, headerH] = this.menu._header?.visible ? this.menu._header.get_preferred_height(-1) : [0, 0];
         // what is left down to the screen's bottom edge, minus the menus' own padding
-        const avail = monitor.y + monitor.height - (y + this.height) - headerH - 76;
+        const avail = monitor.y + monitor.height - (this._top + this.height) - headerH - 64;
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        this._scroll.style = `max-height: ${Math.max(140, Math.floor(avail / scale))}px;`;
+        // rows keep their full height: scroll rather than squeeze them into each other
+        const content = this._scroll.child;
+        content.min_height_set = false;
+        content.min_height = content.get_preferred_height(-1)[1];
+        // no empty scroll bar when everything fits
+        const max = Math.max(140, Math.floor(avail / scale));
+        this._scroll.vscrollbar_policy = content.min_height / scale > max
+            ? St.PolicyType.AUTOMATIC : St.PolicyType.NEVER;
+        this._scroll.style = `max-height: ${max}px;`;
         this._scroll.vadjustment.value = 0;
     }
 

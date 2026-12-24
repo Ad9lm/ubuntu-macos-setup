@@ -35,11 +35,11 @@ export class TopBarAutoHide {
 
         // no reserved space: windows use the full height while the bar is away
         Main.layoutManager.untrackChrome(this._box);
-        Main.layoutManager.trackChrome(this._box, {affectsInputRegion: true, trackFullscreen: true});
+        Main.layoutManager.trackChrome(this._box, {affectsStruts: false, trackFullscreen: true});
 
         // thin strip along the top edge that brings the bar back
         this._edge = new St.Widget({reactive: true, height: 2, name: 'topbar-hot-edge'});
-        Main.layoutManager.addTopChrome(this._edge);
+        Main.layoutManager.addTopChrome(this._edge, {trackFullscreen: true});
         this._placeEdge();
 
         this._box.reactive = true;
@@ -49,14 +49,8 @@ export class TopBarAutoHide {
             [this._box, this._box.connect('notify::hover', () => this._sync())],
             [Main.overview, Main.overview.connect('showing', () => this._show())],
             [Main.overview, Main.overview.connect('hidden', () => this._sync())],
-            [Main.panel.menuManager, Main.panel.menuManager.connect?.('active-menu-changed', () => this._sync()) ?? 0],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._placeEdge())],
-        ].filter(([, id]) => id);
-        // menus closing: hide again (older shells have no active-menu-changed signal)
-        this._menuPoll = GLib.timeout_add(GLib.PRIORITY_LOW, 500, () => {
-            this._sync();
-            return GLib.SOURCE_CONTINUE;
-        });
+        ];
         this._scheduleHide(1500);
     }
 
@@ -68,8 +62,15 @@ export class TopBarAutoHide {
         this._edge.set_width(m.width);
     }
 
+    // asked from the pointer's place, not hover events, which can be missed while the bar slides
+    _pointerOnBar() {
+        const m = Main.layoutManager.primaryMonitor;
+        const [x, y] = global.get_pointer();
+        return !!m && this._shown && x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + this._box.height;
+    }
+
     _busy() {
-        return this._box.hover || Main.overview.visible || !!Main.panel.menuManager.activeMenu;
+        return this._pointerOnBar() || Main.overview.visible || !!Main.panel.menuManager.activeMenu;
     }
 
     _sync() {
@@ -81,6 +82,7 @@ export class TopBarAutoHide {
 
     _show() {
         this._cancelHide();
+        this._scheduleHide(HIDE_DELAY_MS);
         if (this._shown)
             return;
         this._shown = true;
@@ -91,8 +93,11 @@ export class TopBarAutoHide {
         if (this._hideId)
             return;
         this._hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            // a menu, the pointer or the Overview keeps it: look again in a moment
+            if (this._busy())
+                return GLib.SOURCE_CONTINUE;
             this._hideId = 0;
-            if (!this._busy() && this._shown) {
+            if (this._shown) {
                 this._shown = false;
                 this._box.ease({translation_y: -this._box.height, duration: SLIDE_MS,
                     mode: Clutter.AnimationMode.EASE_IN_QUAD});
@@ -109,7 +114,6 @@ export class TopBarAutoHide {
 
     destroy() {
         this._cancelHide();
-        GLib.source_remove(this._menuPoll);
         for (const [obj, id] of this._ids)
             obj.disconnect(id);
         this._ids = [];
