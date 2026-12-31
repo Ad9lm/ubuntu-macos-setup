@@ -1961,7 +1961,7 @@ class Viewer(Adw.NavigationPage):
 
         def work():
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:      # small pool: RAM is shared
                 for i, path in enumerate(pool.map(lambda t: lib.video_frame(it.path, it.mtime, t), times)):
                     px = lib.decode(path) if path else None
                     if px:

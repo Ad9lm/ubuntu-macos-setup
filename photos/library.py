@@ -850,14 +850,18 @@ def trim_video(src, start, end, folder=None):
         # main picture and sound only: iPhone spatial-audio and metadata tracks make files
         # that GStreamer players refuse (HDR and rotation live in the video track and are kept)
         attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"])
-    attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
-                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
+    # encoding again: NVIDIA GPU first (h264_nvenc), the CPU (libx264) if there is none
+    enc_tail = ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19"]
+                    + enc_tail)
+    attempts.append(["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "fast", "-crf", "18"]
+                    + enc_tail)
     if not copy:
         tail = ["-f", "mp4", tmp]
     err = ""
     try:
         for extra in attempts:
-            if extra[-1] == "+faststart" and copy:      # last resort for a copy: encode as MP4 instead
+            if extra[-1] == "+faststart" and copy and not tail[-1].endswith(".mp4.part"):   # copy failed: MP4 instead
                 dst = unique_path(folder, f"{stem} (Trimmed).mp4")
                 tmp = os.path.join(folder, f".{os.path.basename(dst)}.part")
                 tail = ["-f", "mp4", tmp]
