@@ -16,6 +16,12 @@
    the setting take effect at once instead of after the next log in.
 6. Smoother dock on high refresh screens: the zoom wave and bounce update at the screen's refresh
    rate (for example 180 or 240 Hz) instead of a fixed 66 frames a second.
+7. Two screens: a dock kept visible reserved its space at x = 0, which is the other screen when the
+   main one is on the right, so maximized windows went under the dock. It now reserves it on the
+   dock's own screen.
+8. Auto-hide no longer shakes: pushing the bottom edge beside the dock showed it, hid it again and
+   repeated. Once shown it stays while the pointer is along that edge, and a hidden dock comes back
+   only when the edge is pushed, not when the pointer merely rests over its place.
 
 Safe to run again: each change is applied once. Run after every Dash2Dock update.
 GNOME Shell loads the new code at the next log in.
@@ -104,6 +110,63 @@ PATCHES = {
          """        dock.struts.height =
           dock._background.height + // ubuntu-macos-setup fix: no empty strip above a fixed dock
           edge_distance -"""),
+        ("""          dock.struts.x = dock._background.x + dock._monitor.x;
+          dock.struts.width = dock._background.width;
+          // X11 .. click through fix ..
+          // dock.struts.height *= 1.25;
+        }
+""",
+         """          dock.struts.x = dock._background.x + dock._monitor.x;
+          dock.struts.width = dock._background.width;
+          // X11 .. click through fix ..
+          // dock.struts.height *= 1.25;
+        } else {
+          // ubuntu-macos-setup fix: reserve the space on the dock's own screen, not at x = 0
+          dock.struts.x = dock._monitor.x;
+          dock.struts.width = dock._monitor.width;
+        }
+"""),
+    ],
+    "autohide.js": [
+        ("""import Meta from 'gi://Meta';
+""",
+         """import Meta from 'gi://Meta';
+import GLib from 'gi://GLib';
+"""),
+        ("""    this.show();
+
+    this._enabled = false;""",
+         """    this.show();
+
+    // ubuntu-macos-setup fix: stop the pointer check
+    if (this._recheckId) GLib.source_remove(this._recheckId);
+    this._recheckId = 0;
+    this._enabled = false;"""),
+        ("""    if (this.dock._isWithinDash(pointer) || isInRect(arect, pointer)) {
+      return false;
+    }
+""",
+         """    // ubuntu-macos-setup fix: no shaking. While shown, the whole strip along the edge keeps the
+    // dock; while hidden, only pushing the edge brings it back. (isInRect needs its third
+    // argument: without it the test was never true.)
+    if (!this.dock.isVertical() && this.dock._monitor) {
+      arect[0] = this.dock._monitor.x;
+      arect[2] = this.dock._monitor.width;
+    }
+    if (
+      this._shown &&
+      (this.dock._isWithinDash(pointer) || isInRect(arect, pointer, 0))
+    ) {
+      // look again shortly: leaving the strip beside the dock sends no event
+      if (this._recheckId) GLib.source_remove(this._recheckId);
+      this._recheckId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+        this._recheckId = 0;
+        this._checkHide();
+        return GLib.SOURCE_REMOVE;
+      });
+      return false;
+    }
+"""),
     ],
     "integrations.js": [
         ("""              dashIcon = {
