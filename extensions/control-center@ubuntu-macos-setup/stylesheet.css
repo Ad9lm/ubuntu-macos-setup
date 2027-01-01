@@ -196,7 +196,13 @@
   color: rgba(255, 255, 255, 0.75);
 }
 .liquid-glass-preset:hover { background-color: rgba(255, 255, 255, 0.12); color: white; }
-.liquid-glass-preset:checked { background-color: rgba(255, 255, 255, 0.94); color: #1c1c1e; }
+/* iOS 27.3: the chosen segment is a pane of glass, not a solid pill */
+.liquid-glass-preset:checked,
+.liquid-glass-preset:checked:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.38);
+  color: white;
+}
 .liquid-glass-group-title {
   font-size: 0.85em;
   font-weight: 600;
@@ -270,7 +276,12 @@
 .cc-light .liquid-glass-presets { background-color: rgba(0, 0, 0, 0.08); }
 .cc-light .liquid-glass-preset { color: rgba(0, 0, 0, 0.68); }
 .cc-light .liquid-glass-preset:hover { background-color: rgba(0, 0, 0, 0.06); color: black; }
-.cc-light .liquid-glass-preset:checked { background-color: #007aff; color: white; }
+.cc-light .liquid-glass-preset:checked,
+.cc-light .liquid-glass-preset:checked:hover {
+  background-color: rgba(255, 255, 255, 0.80);
+  box-shadow: inset 0 0 0 1px white;
+  color: #1c1c1e;
+}
 .cc-light .liquid-glass-group-title { color: rgba(0, 0, 0, 0.55); }
 .cc-light .liquid-glass-group { background-color: rgba(0, 0, 0, 0.05); }
 .cc-light .toggle-switch { background-color: rgba(0, 0, 0, 0.18); }

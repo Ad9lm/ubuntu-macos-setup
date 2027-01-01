@@ -68,6 +68,24 @@ searchbar > revealer > box entry {
   border: none;
   min-height: 34px;
 }
+/* iOS 27.3: the button that clears a search is a small round glass X. GTK's own glyph there
+   is a backspace key, so it is scaled away and the theme's X is drawn in the background. */
+entry.search > text + image {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  margin: 6px 0;
+  border-radius: 9999px;
+  -gtk-icon-transform: scale(0);
+  background-color: rgba(120, 120, 128, 0.30);
+  background-image: -gtk-icontheme("window-close-symbolic"),
+                    linear-gradient(to bottom, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.04));
+  background-size: 12px 12px, 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), 0 1px 3px rgba(0, 0, 0, 0.20);
+}
+entry.search > text + image:hover { background-color: rgba(120, 120, 128, 0.50); }
 
 /* ---------- pages: grouped cells as Liquid Glass panes (no flat black) ---------- */
 list.boxed-list,
@@ -188,6 +206,19 @@ scale > trough > slider:active {
               0 3px 10px rgba(0, 0, 0, 0.30);
 }
 scale:disabled { opacity: 0.45; }
+
+/* ---------- segmented controls: the chosen segment is a pane of glass (iOS 27.3) ---------- */
+toggle-group {
+  border-radius: 9999px;
+  background-color: rgba(120, 120, 128, 0.24);
+}
+toggle-group > toggle { border-radius: 9999px; }
+toggle-group > toggle:checked {
+  background-color: rgba(255, 255, 255, 0.24);
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.30),
+              0 1px 4px rgba(0, 0, 0, 0.22);
+}
 
 /* blue buttons and links like iOS */
 button.suggested-action,
